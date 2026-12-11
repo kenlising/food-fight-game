@@ -1,7 +1,7 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Things lying on the ground: food (with its quality and wear), armor and lunchboxes.
 // Covers placing, auto-pickup, grabbing/swapping, dropping, rotting and respawning.
-import { LOOT, ARMOR_LOOT } from '../core/config.js';
+import { LOOT, ARMOR_LOOT, MAP_SIZE } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { distXY, removeWhere } from '../shared/math.js';
 import { FOODS, FOOD_POOL, START_FOOD } from './foods.js';
@@ -11,6 +11,7 @@ import { ARMOR_SLOTS, createArmor, wantsArmor } from './armor.js';
 import { createWeapon, storeWeapon, takeActive, hasFreeSlot, autoSelect } from './inventory.js';
 import { applyStatus } from '../fighters/status.js';
 import { freeSpot, insideMap, isClear } from '../world/map.js';
+import { BUILDINGS } from '../world/buildings.js';
 import { isOutside } from '../world/ring.js';
 
 const DROP_LOCK = 1.5; // seconds before you auto-pick up what you just dropped
@@ -27,19 +28,31 @@ const randomArmor = (rng, slot = rng.pick(ARMOR_SLOTS)) => createArmor(slot, rng
 
 export const addBoxLoot = (world, x, y) => world.loot.push({ id: world.nextId++, kind: 'box', x, y });
 
+/** Bigger fields hold more loot, by area. */
+const byArea = (world, n) => Math.round(n * (world.size / MAP_SIZE) ** 2);
+
 export function seedLoot(world) {
   const { rng } = world;
-  for (let i = 0; i < LOOT.startWeapons; i++) {
+  for (let i = 0; i < byArea(world, LOOT.startWeapons); i++) {
     const spot = freeSpot(rng, world, 16, 10);
     if (spot) addWeaponLoot(world, createWeapon(FOOD_POOL[i % FOOD_POOL.length], rollTier(rng)), spot.x, spot.y);
   }
-  for (let i = 0; i < LOOT.startBoxes; i++) {
+  for (let i = 0; i < byArea(world, LOOT.startBoxes); i++) {
     const spot = freeSpot(rng, world, 16, 10);
     if (spot) addBoxLoot(world, spot.x, spot.y);
   }
-  for (let i = 0; i < ARMOR_LOOT.start; i++) {
+  for (let i = 0; i < byArea(world, ARMOR_LOOT.start); i++) {
     const spot = freeSpot(rng, world, 16, 10);
     if (spot) addArmorLoot(world, randomArmor(rng, ARMOR_SLOTS[i % ARMOR_SLOTS.length]), spot.x, spot.y);
+  }
+  // Buildings have food and the odd armor piece lying around inside.
+  for (const b of world.buildings || []) {
+    for (let i = 0; i < (BUILDINGS[b.kind]?.loot || 0); i++) {
+      const x = rng.range(b.x + 30, b.x + b.w - 30), y = rng.range(b.y + 30, b.y + b.h - 30);
+      if (!isClear(world, x, y, 16)) continue;
+      if (rng.chance(0.25)) addArmorLoot(world, randomArmor(rng), x, y);
+      else addWeaponLoot(world, createWeapon(rng.pick(FOOD_POOL), rollTier(rng)), x, y);
+    }
   }
   // Secret rooms hide a best-quality food, a level 2 armor piece and a lunchbox.
   const prizes = FOOD_POOL.filter((t) => t !== START_FOOD);
@@ -136,13 +149,13 @@ export function spoilLoot(world, dt) {
 export function respawnLoot(world, dt) {
   world.lootTimer -= dt;
   if (world.lootTimer > 0) return;
-  world.lootTimer = LOOT.respawnEvery;
+  world.lootTimer = LOOT.respawnEvery / Math.max(1, (world.size / MAP_SIZE) ** 2);
   const { rng, ring } = world, roll = rng.next();
   const kind = roll < LOOT.boxChance ? 'box' : roll < LOOT.boxChance + ARMOR_LOOT.chance ? 'armor' : 'weapon';
-  const limit = { box: LOOT.maxBoxes, armor: ARMOR_LOOT.max, weapon: LOOT.maxWeapons }[kind];
+  const limit = byArea(world, { box: LOOT.maxBoxes, armor: ARMOR_LOOT.max, weapon: LOOT.maxWeapons }[kind]);
   if (world.loot.filter((l) => l.kind === kind).length >= limit) return;
   const a = rng.angle(), q = rng.range(0, ring.r * 0.8), x = ring.x + Math.cos(a) * q, y = ring.y + Math.sin(a) * q;
-  if (!insideMap(x, y, 60) || !isClear(world, x, y, 20) || isOutside(ring, x, y, 20)) return;
+  if (!insideMap(world, x, y, 60) || !isClear(world, x, y, 20) || isOutside(ring, x, y, 20)) return;
   if (kind === 'box') addBoxLoot(world, x, y);
   else if (kind === 'armor') addArmorLoot(world, randomArmor(rng), x, y);
   else addWeaponLoot(world, createWeapon(rng.pick(FOOD_POOL), rollTier(rng)), x, y);
