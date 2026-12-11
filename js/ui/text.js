@@ -1,0 +1,58 @@
+/*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
+// Every sentence the game shows about what happened. Kept in one place so
+// wording is consistent, and plain text only (never HTML).
+import { FOODS } from '../items/foods.js';
+import { boxById } from '../items/powerups.js';
+import { SKILLS, ULTS } from '../fighters/skills.js';
+import { STATUSES } from '../fighters/status.js';
+import { ARMOR } from '../items/armor.js';
+
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export function nameOf(world, id, viewerId) {
+  const f = world.fighters[id];
+  if (!f) return 'Someone';
+  return id === viewerId ? 'You' : f.name || f.animal.name;
+}
+
+/** A kill-feed line for an event, or null if it isn't feed-worthy. */
+export function feedLine(world, e, viewerId) {
+  if (e.type === 'ko') {
+    const victim = nameOf(world, e.id, viewerId);
+    if (e.by < 0) return `${victim} got carried off by ants`;
+    return `${nameOf(world, e.by, viewerId)} splatted ${victim}${e.cause ? ` with ${e.cause.toLowerCase()}` : ''}`;
+  }
+  if (e.type === 'chefArrive') return 'The chef is in! Bring food to upgrade armor';
+  if (e.type === 'chefLeave') return 'The chef packed up';
+  if (e.type === 'secret' && e.id === viewerId) return e.what === 'burrow' ? 'You found a secret burrow!' : 'You found a secret passage!';
+  return null;
+}
+
+/** A short floating label for an event, or null. */
+export function floatLabel(e, viewerId) {
+  switch (e.type) {
+    case 'power': return boxById(e.box)?.label ?? null;
+    case 'healed': return `+${Math.round(e.amount)}`;
+    case 'block': return 'Blocked!';
+    case 'drink': return `${STATUSES[e.status]?.label ?? 'Gulp'}!`;
+    case 'slip': return 'Slipped!';
+    case 'armorUp': return e.id === viewerId ? `${ARMOR[e.slot].name} Lv ${e.level}` : null;
+    case 'upgrade': return `${ARMOR[e.slot].name} Lv ${e.level}!`;
+    case 'armorBreak': return `${ARMOR[e.slot].name} broke!`;
+    case 'stick': return e.id === viewerId ? 'Sticky bomb on you!' : 'Stuck!';
+    case 'skill': return SKILLS[e.skill]?.name ?? null;
+    case 'ult': return `${ULTS[e.ult]?.name ?? 'Ultimate'}!`;
+    case 'break': return e.id === viewerId ? `${FOODS[e.food].name} gone!` : null;
+    case 'pickup': return e.id === viewerId && e.food ? FOODS[e.food].name : null;
+    default: return null;
+  }
+}
+
+export function resultText(world, viewerId) {
+  const f = world.fighters[viewerId], splats = plural(f.kills, 'splat');
+  if (f.place === 1) return { title: 'Top banana!', body: `You're the last animal standing with ${splats}.` };
+  const by = f.koBy >= 0
+    ? `${nameOf(world, f.koBy, viewerId)} got you${f.koCause ? ` with ${f.koCause.toLowerCase()}` : ''}.`
+    : 'The marching ants got you.';
+  return { title: 'Splatted!', body: `You placed #${f.place} of ${world.fighters.length} with ${splats}. ${by}` };
+}
