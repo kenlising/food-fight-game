@@ -2,23 +2,35 @@
 // Builds a themed field from a seed: props, cover, walls, secret rooms with a fake
 // wall, and burrow pairs. Also answers questions about it: is this spot free,
 // can A see B, push this animal out of anything solid.
-import { MAP_SIZE, FIGHTER, FIGHTER_COUNT, SECRETS } from '../core/config.js';
+import { MAP_SIZE, FIGHTER, SECRETS } from '../core/config.js';
 import { TAU, clamp, distXY, circleHitsRect, closestOnRect, segmentHitsRect } from '../shared/math.js';
 import { THEMES } from './themes.js';
+import { makeBuilding } from './buildings.js';
 
 const EDGE = 140;
 const SPAWN_CLEARANCE = 70;
 
-export function spawnPoint(index, offset) {
-  const a = offset + (index / FIGHTER_COUNT) * TAU;
-  const mid = MAP_SIZE / 2;
-  return { x: mid + Math.cos(a) * FIGHTER.spawnRadius, y: mid + Math.sin(a) * FIGHTER.spawnRadius };
+/**
+ * Where everyone starts: teams spread evenly around a big circle, teammates side by side.
+ * Returns one { x, y, team } per fighter, team by team.
+ */
+export function spawnSpots({ teams, teamSize }, size, offset) {
+  const mid = size / 2, radius = FIGHTER.spawnRadius * (size / MAP_SIZE), out = [];
+  for (let t = 0; t < teams; t++) {
+    const a = offset + (t / teams) * TAU, cx = mid + Math.cos(a) * radius, cy = mid + Math.sin(a) * radius;
+    for (let j = 0; j < teamSize; j++) {
+      // the first animal stands in the middle, the rest in a small circle around it
+      const b = a + (j / Math.max(1, teamSize - 1)) * TAU, d = j ? FIGHTER.spawnGap : 0;
+      out.push({ x: cx + Math.cos(b) * d, y: cy + Math.sin(b) * d, team: t });
+    }
+  }
+  return out;
 }
 
 /** A random spot whose circle of radius r (+pad) touches no blocker circle or wall. */
 export function freeSpot(rng, map, r, pad, tries = 80) {
   for (let i = 0; i < tries; i++) {
-    const x = rng.range(EDGE, MAP_SIZE - EDGE), y = rng.range(EDGE, MAP_SIZE - EDGE);
+    const x = rng.range(EDGE, map.size - EDGE), y = rng.range(EDGE, map.size - EDGE);
     if (isClear(map, x, y, r + pad)) return { x, y };
   }
   return null;
@@ -47,42 +59,56 @@ function looseWall(rng, map) {
   return { x: spot.x - (flat ? long : t) / 2, y: spot.y - (flat ? t : long) / 2, w: flat ? long : t, h: flat ? t : long, fake: false, found: false };
 }
 
-export function generateMap(rng, themeId, spawnOffset) {
-  const theme = THEMES[themeId];
-  const map = { obstacles: [], walls: [], cover: [], burrows: [], decor: [], rooms: [], reserved: [] };
-  map.reserved = Array.from({ length: FIGHTER_COUNT }, (_, i) => ({ ...spawnPoint(i, spawnOffset), c: SPAWN_CLEARANCE }));
+/** spawns: from spawnSpots. size: the field's width. Bigger fields get more of everything, by area. */
+export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
+  const theme = THEMES[themeId], area = (size / MAP_SIZE) ** 2, more = (n) => Math.round(n * area);
+  const map = { size, obstacles: [], walls: [], cover: [], burrows: [], decor: [], rooms: [], buildings: [], reserved: [] };
+  map.reserved = spawns.map((p) => ({ x: p.x, y: p.y, c: SPAWN_CLEARANCE }));
 
-  for (let i = 0; i < SECRETS.rooms; i++) {
+  for (let i = 0; i < more(SECRETS.rooms); i++) {
     const spot = freeSpot(rng, map, SECRETS.roomSize * 0.75, 60);
     if (!spot) continue;
     map.walls.push(...buildRoom(rng, spot.x, spot.y));
     map.rooms.push(spot);
     map.reserved.push({ ...spot, c: SECRETS.roomSize * 0.72 });
   }
-  for (let i = 0; i < SECRETS.looseWalls; i++) {
+  // the place's buildings and landmarks go down before trees and rocks, so nothing grows inside them
+  for (const { kind, count } of theme.buildings || []) {
+    for (let i = 0; i < more(count); i++) {
+      const turned = rng.chance(0.5), probe = makeBuilding(rng, kind, 0, 0, -1, turned).building, reach = Math.hypot(probe.w, probe.h) / 2;
+      const spot = freeSpot(rng, map, reach, 50);
+      if (!spot) continue;
+      const { building, walls, posts } = makeBuilding(rng, kind, spot.x, spot.y, map.buildings.length, turned);
+      map.buildings.push(building);
+      map.walls.push(...walls);
+      map.obstacles.push(...posts);
+      map.reserved.push({ x: spot.x, y: spot.y, c: reach + 20 });
+    }
+  }
+  for (let i = 0; i < more(SECRETS.looseWalls); i++) {
     const w = looseWall(rng, map);
     if (w) map.walls.push(w);
   }
   for (const prop of theme.props) {
-    for (let i = 0; i < prop.count; i++) {
+    for (let i = 0; i < more(prop.count); i++) {
       const r = rng.range(...prop.r), c = r * prop.solid, spot = freeSpot(rng, map, c, prop.shape === 'tree' ? 90 : 60);
       if (spot) map.obstacles.push({ ...spot, r, c, shape: prop.shape, prop: theme.props.indexOf(prop) });
     }
   }
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < more(26); i++) {
     const r = rng.range(50, 74), spot = freeSpot(rng, map, r * 0.6, 10);
     if (!spot) continue;
     const puffs = Array.from({ length: 6 }, (_, j) => [Math.cos((j / 6) * TAU) * r * 0.45, Math.sin((j / 6) * TAU) * r * 0.45, r * rng.range(0.45, 0.6)]);
     map.cover.push({ ...spot, r, puffs });
   }
-  for (let i = 0; i < SECRETS.burrowPairs; i++) {
+  for (let i = 0; i < more(SECRETS.burrowPairs); i++) {
     const a = freeSpot(rng, map, 30, 20), b = freeSpot(rng, map, 30, 20);
     if (!a || !b || distXY(a.x, a.y, b.x, b.y) < 700) continue;
     const id = map.burrows.length;
     map.burrows.push({ ...a, pair: id + 1, found: false }, { ...b, pair: id, found: false });
   }
-  map.decor = Array.from({ length: 8 }, () => ({
-    x: rng.range(200, MAP_SIZE - 200), y: rng.range(200, MAP_SIZE - 200), w: rng.range(180, 280), h: rng.range(140, 220), angle: rng.range(-0.6, 0.6),
+  map.decor = Array.from({ length: more(8) }, () => ({
+    x: rng.range(200, size - 200), y: rng.range(200, size - 200), w: rng.range(180, 280), h: rng.range(140, 220), angle: rng.range(-0.6, 0.6),
   }));
   delete map.reserved;
   return map;
@@ -99,7 +125,7 @@ export function lineOfSight(world, ax, ay, bx, by) {
 }
 
 export const inCover = (world, f) => world.cover.some((b) => distXY(b.x, b.y, f.x, f.y) < b.r - 6);
-export const insideMap = (x, y, margin = 0) => x > margin && y > margin && x < MAP_SIZE - margin && y < MAP_SIZE - margin;
+export const insideMap = (world, x, y, margin = 0) => x > margin && y > margin && x < world.size - margin && y < world.size - margin;
 
 export function hitsSolid(world, x, y, r) {
   return world.obstacles.some((o) => distXY(o.x, o.y, x, y) < o.c + r) || world.walls.some((w) => !w.fake && circleHitsRect(w, x, y, r));
@@ -128,6 +154,6 @@ export function pushOutOfSolids(world, f) {
       f.y += ey * (depth + f.r);
     }
   }
-  f.x = clamp(f.x, f.r, MAP_SIZE - f.r);
-  f.y = clamp(f.y, f.r, MAP_SIZE - f.r);
+  f.x = clamp(f.x, f.r, world.size - f.r);
+  f.y = clamp(f.y, f.r, world.size - f.r);
 }
