@@ -106,56 +106,57 @@ export const coverParts = (b, cover) => [
   ...b.puffs.map(([px, py, pr]) => P('ball', [b.x + px * 0.7, pr * 1.02, b.y + py * 0.7], [3.5, 3.5, 3.5], cover.dots, { line: false })),
 ];
 
-/** The low border around the field. */
-export const edgeParts = (color) => [
-  [MAP_SIZE / 2, -8, MAP_SIZE + 32, 16], [MAP_SIZE / 2, MAP_SIZE + 8, MAP_SIZE + 32, 16],
-  [-8, MAP_SIZE / 2, 16, MAP_SIZE], [MAP_SIZE + 8, MAP_SIZE / 2, 16, MAP_SIZE],
+/** The low border around a field size across. */
+export const edgeParts = (color, size = MAP_SIZE) => [
+  [size / 2, -8, size + 32, 16], [size / 2, size + 8, size + 32, 16],
+  [-8, size / 2, 16, size], [size + 8, size / 2, 16, size],
 ].map(([x, z, w, d]) => P('box', [x, 3, z], [w, 6, d], color));
 
 // ---- scenery outside the field ----
-function ringSpots(rng, count, near, far) {
+/** Spots in a band around the field; a bigger field gets more of them, by its edge length. */
+function ringSpots(rng, count, near, far, size) {
   const out = [];
-  for (let i = 0; i < count; i++) {
-    const side = i % 4, along = rng.range(-far, MAP_SIZE + far), away = rng.range(near, far);
-    out.push(side === 0 ? [along, -away] : side === 1 ? [along, MAP_SIZE + away] : side === 2 ? [-away, along] : [MAP_SIZE + away, along]);
+  for (let i = 0; i < Math.round(count * (size / MAP_SIZE)); i++) {
+    const side = i % 4, along = rng.range(-far, size + far), away = rng.range(near, far);
+    out.push(side === 0 ? [along, -away] : side === 1 ? [along, size + away] : side === 2 ? [-away, along] : [size + away, along]);
   }
   return out;
 }
 
 const SCENERY = {
-  hills(theme, rng) { // more Chocolate Hills rolling away in every direction
-    return ringSpots(rng, 56, 120, 1100).flatMap(([x, z]) => {
+  hills(theme, rng, size) { // more Chocolate Hills rolling away in every direction
+    return ringSpots(rng, 56, 120, 1100, size).flatMap(([x, z]) => {
       const c = rng.range(60, 130);
       return SOLIDS.hill({ x, y: z, c }, { base: rng.chance(0.5) ? '#9a6a3a' : '#8a7a3a', top: '#c08a50' });
     });
   },
-  islands(theme, rng) { // little sandbars with palms out in the turquoise water
-    return ringSpots(rng, 18, 250, 1100).flatMap(([x, z]) => {
+  islands(theme, rng, size) { // little sandbars with palms out in the turquoise water
+    return ringSpots(rng, 18, 250, 1100, size).flatMap(([x, z]) => {
       const r = rng.range(50, 110), palm = { look: 'palm', base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' }, o = { x, y: z, r: 54, c: 22 };
       const tree = TREES.palm(o, palm);
       return [P('ball', [x, -6, z], [r, 12, r * 0.8], '#f7f0de'), ...tree.solid, ...tree.canopy];
     });
   },
-  terraces(theme, rng) { // rice terraces stepping up the mountains around the field
+  terraces(theme, rng, size) { // rice terraces stepping up the mountains around the field
     const out = [];
     for (let step = 0; step < 6; step++) {
       const gap = 90 + step * 120, h = 26 + step * 30, color = step % 2 ? '#7cbf52' : '#6aae44';
       for (const [x, z, w, d] of [
-        [MAP_SIZE / 2, -gap, MAP_SIZE + gap * 2, 110], [MAP_SIZE / 2, MAP_SIZE + gap, MAP_SIZE + gap * 2, 110],
-        [-gap, MAP_SIZE / 2, 110, MAP_SIZE + gap * 2], [MAP_SIZE + gap, MAP_SIZE / 2, 110, MAP_SIZE + gap * 2],
+        [size / 2, -gap, size + gap * 2, 110], [size / 2, size + gap, size + gap * 2, 110],
+        [-gap, size / 2, 110, size + gap * 2], [size + gap, size / 2, 110, size + gap * 2],
       ]) out.push(P('box', [x, h / 2 - 10, z], [w, h, d], color, { line: step === 0 }));
     }
-    for (const [x, z] of ringSpots(rng, 30, 160, 800)) out.push(...TREES.pine({ x, y: z, r: 50, c: 20 }, { base: '#6b4423', top: '#2f6e3a', light: '#4c9a52' }).canopy);
+    for (const [x, z] of ringSpots(rng, 30, 160, 800, size)) out.push(...TREES.pine({ x, y: z, r: 50, c: 20 }, { base: '#6b4423', top: '#2f6e3a', light: '#4c9a52' }).canopy);
     return out;
   },
-  volcano(theme, rng) { // Mayon's near-perfect cone to the north, with lava rocks all around
+  volcano(theme, rng, size) { // Mayon's near-perfect cone to the north, with lava rocks all around
     const out = [
-      P('cone', [MAP_SIZE / 2, -40, -1700], [1500, 1900], '#7a7068'),
-      P('cone', [MAP_SIZE / 2, 1300, -1700], [430, 560], '#a49a90', { line: false }),
-      P('ball', [MAP_SIZE / 2 + 60, 1920, -1700], [120, 70, 120], '#e8e4e0', { line: false }),
-      P('ball', [MAP_SIZE / 2 + 200, 2010, -1660], [90, 50, 90], '#f2eeea', { line: false }),
+      P('cone', [size / 2, -40, -1700], [1500, 1900], '#7a7068'),
+      P('cone', [size / 2, 1300, -1700], [430, 560], '#a49a90', { line: false }),
+      P('ball', [size / 2 + 60, 1920, -1700], [120, 70, 120], '#e8e4e0', { line: false }),
+      P('ball', [size / 2 + 200, 2010, -1660], [90, 50, 90], '#f2eeea', { line: false }),
     ];
-    for (const [x, z] of ringSpots(rng, 40, 100, 900)) {
+    for (const [x, z] of ringSpots(rng, 40, 100, 900, size)) {
       const c = rng.range(30, 70);
       out.push(...SOLIDS.round({ x, y: z, c }, { base: '#4e4644', top: '#6e6462' }));
     }
@@ -163,9 +164,39 @@ const SCENERY = {
   },
 };
 
-/** The scenery outside the field for a theme, always the same for the same theme. */
-export function sceneryParts(themeId, theme) {
+/** The scenery outside a field size across, always the same for the same theme and size. */
+export function sceneryParts(themeId, theme, size = MAP_SIZE) {
   const stage = STAGES[themeId] || STAGES.chocolate;
-  return (SCENERY[stage.scenery] || (() => []))(theme, createRng(themeId.length * 977 + 13));
+  return (SCENERY[stage.scenery] || (() => []))(theme, createRng(themeId.length * 977 + 13), size);
 }
 
+
+// ---- a small round model of each map, for the menu preview ----
+const BACKDROPS = {
+  hills: () => [[-150, -140, 70], [0, -175, 85], [150, -140, 65]].flatMap(([x, z, c]) => SOLIDS.hill({ x, y: z, c }, { base: '#9a6a3a', top: '#c08a50' })),
+  islands: (theme) => [P('cyl', [0, -30, 0], [330, 22], theme.outside, { line: false }), P('cyl', [0, -12, 0], [262, 10], '#7fd4dc', { line: false })],
+  terraces: () => [0, 1, 2].map((i) => P('box', [0, 10 + i * 22, -150 - i * 34], [440 - i * 60, 20 + i * 44, 40], i % 2 ? '#7cbf52' : '#6aae44')),
+  volcano: () => [
+    P('cone', [0, -10, -170], [170, 300], '#7a7068'),
+    P('cone', [0, 190, -170], [58, 90], '#a49a90', { line: false }),
+    P('ball', [10, 300, -170], [30, 18, 30], '#e8e4e0', { line: false }),
+  ],
+};
+
+/** The menu's map model: { solid, canopy } around the middle, in the theme's colours and props. */
+export function dioramaParts(themeId, theme) {
+  const look = STAGES[themeId] || STAGES.chocolate, solid = [], canopy = [];
+  solid.push(P('cyl', [0, -24, 0], [250, 24], theme.edge), P('cyl', [0, -20, 0], [240, 20.5], theme.ground, { line: false }));
+  solid.push(...(BACKDROPS[look.scenery]?.(theme) || []));
+  const spots = [[-120, -40], [115, -60], [20, 70], [-60, 120], [140, 80]];
+  theme.props.forEach((p, i) => {
+    for (const [x, z] of i === 0 ? [spots[0], spots[4]] : [spots[i]]) {
+      const r = (p.r[0] + p.r[1]) / 2, parts = propParts({ x, y: z, r, c: r * p.solid, shape: p.shape }, p);
+      solid.push(...parts.solid);
+      canopy.push(...parts.canopy);
+    }
+  });
+  solid.push(...wallParts({ x: -170, y: 40, w: 90, h: 16 }, theme.wall));
+  canopy.push(...coverParts({ x: -40, y: 150, r: 50, puffs: [0, 1, 2, 3, 4].map((j) => [Math.cos(j * 1.26) * 22, Math.sin(j * 1.26) * 22, 26]) }, theme.cover));
+  return { solid, canopy };
+}
