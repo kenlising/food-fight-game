@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. -->
+<head>
+<meta charset="utf-8">
+<meta name="author" content="kenlising">
+<meta name="copyright" content="© 2026 kenlising. All rights reserved.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#d8322a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Food Fight</title>
+<meta name="description" content="An animal battle royale where cartoon critters fight with food. Plays in any browser, on phones too.">
+<link rel="preload" href="assets/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<canvas id="view" aria-label="Food Fight arena"></canvas>
+<div class="vignette" id="vignette"></div>
+<div class="stick" id="stickMove"><i></i></div>
+<div class="stick" id="stickAim"><i></i></div>
+
+<div class="hud" id="hud" hidden>
+  <div class="hud-tl">
+    <div class="hp" id="hpBar"><span id="hpText"></span></div>
+    <ul class="armor-row" id="armorList"></ul>
+    <ul class="chips" id="statusList"></ul>
+    <p class="info"><b id="hudAlive"></b> · <span id="hudKills"></span> · <span id="hudRing"></span></p>
+  </div>
+  <button class="pause-btn" id="pauseBtn" type="button" aria-label="Pause">II</button>
+  <div class="hud-tr">
+    <canvas id="minimap" width="240" height="240" aria-label="Minimap"></canvas>
+    <ul class="feed" id="feed"></ul>
+  </div>
+  <div class="hud-bc">
+    <button class="slot" id="slot0" type="button"></button>
+    <button class="slot" id="slot1" type="button"></button>
+    <button class="act small" id="bDrop" type="button">Drop<kbd>G</kbd></button>
+  </div>
+  <div class="hud-br">
+    <button class="act grab" id="bGrab" type="button" hidden><span id="bGrabText"></span><kbd>E</kbd></button>
+    <button class="act eat" id="bEat" type="button"><span id="bEatText">Eat</span><kbd>F</kbd></button>
+    <button class="act dash" id="bDash" type="button">Dash<kbd>Space</kbd></button>
+    <button class="act ult" id="bUlt" type="button"><span id="bUltName">Ultimate</span><kbd>X</kbd></button>
+    <button class="act skill" id="bSkill" type="button"><span id="bSkillName">Skill</span><kbd>Q</kbd></button>
+  </div>
+  <p class="prompt" id="prompt"></p>
+  <p class="warn" id="warn"></p>
+  <p class="rotate">Turn your phone sideways for a wider view</p>
+</div>
+
+<section class="screen" id="menu">
+  <div class="panel">
+    <header class="title"><h1>Food Fight</h1><p>Twelve Philippine animals, eight per fight. Last critter standing wins.</p></header>
+    <h2>Pick your fighter</h2>
+    <div class="roster" id="roster"></div>
+    <p class="skill-info" id="skillInfo"></p>
+    <div class="options">
+      <div><h3>Map</h3><div class="segs" id="mapChoice"></div><p class="map-info" id="mapInfo"></p></div>
+      <div><h3>CPU difficulty</h3><div class="segs" id="levelChoice"></div></div>
+      <div><h3>View</h3><div class="segs" id="viewChoice"></div><p class="map-info" id="viewInfo"></p></div>
+    </div>
+    <div class="go">
+      <button class="btn" id="playBtn" type="button">Play vs CPUs</button>
+      <button class="btn alt" id="onlineBtn" type="button" disabled title="Coming in a later update">Online lobby (soon)</button>
+    </div>
+    <p class="hint" id="record"></p>
+    <p class="credit" id="credit">© 2026 kenlising. All rights reserved.</p>
+    <details>
+      <summary>How to play</summary>
+      <div class="howto">
+        <p>Everyone starts with dinner rolls. Grab better food from the ground: <b>melee</b>, <b>ranged</b> or <b>support</b>, and you can carry <b>two</b>. Each animal has a role (Assault, Tank, Scout or Support) that makes some food work better for them, a skill, and an <b>ultimate</b> that charges up as you fight. Food wears down as you use it and slowly goes stale, and better quality hits harder. Hurt? <b>Eat</b> what you're holding to heal. Pick up to <b>three armor pieces</b> (helmet, vest, shoes), and when the <b>chef</b> turns up, hand over a food to upgrade one. Stay inside the ring before the marching ants catch you.</p>
+        <p>Lunchboxes are a gamble: most give a buff, some a debuff. Some walls are fake and hide secret rooms with the best food, and burrows pop you out across the map.</p>
+        <ul class="keys">
+          <li><kbd>W A S D</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> attack</li>
+          <li><kbd>Q</kbd> or right-click skill · <kbd>X</kbd> ultimate (when charged) · <kbd>Space</kbd> dash</li>
+          <li><kbd>1</kbd> <kbd>2</kbd> or wheel switch food · <kbd>E</kbd> swap · <kbd>G</kbd> drop · <kbd>F</kbd> eat</li>
+          <li><kbd>Esc</kbd> pause · <kbd>M</kbd> mute</li>
+          <li>Touch: drag the left side to move, drag the right side to aim and attack.</li>
+        </ul>
+      </div>
+    </details>
+    <details>
+      <summary>Animal encyclopedia</summary>
+      <div id="encyclopedia"></div>
+    </details>
+    <details>
+      <summary>Animal roles</summary>
+      <div id="roles"></div>
+    </details>
+    <details>
+      <summary>The pantry</summary>
+      <div id="pantry"></div>
+    </details>
+    <details>
+      <summary>Armor &amp; the chef</summary>
+      <div id="armorGuide"></div>
+    </details>
+    <details>
+      <summary>Lunchboxes</summary>
+      <div class="box-guide" id="boxes"></div>
+    </details>
+  </div>
+</section>
+
+<section class="screen" id="over" hidden>
+  <div class="panel small">
+    <h2 id="overTitle"></h2>
+    <p id="overText"></p>
+    <div class="go">
+      <button class="btn" id="againBtn" type="button">Play again</button>
+      <button class="btn alt" id="menuBtn" type="button">Menu</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="pause" hidden>
+  <div class="panel small">
+    <h2>Paused</h2>
+    <p>The ants are waiting too.</p>
+    <div class="go">
+      <button class="btn" id="resumeBtn" type="button">Resume</button>
+      <button class="btn alt" id="muteBtn" type="button">Sound: on</button>
+      <button class="btn alt" id="quitBtn" type="button">Quit to menu</button>
+    </div>
+  </div>
+</section>
+</body>
+</html>
