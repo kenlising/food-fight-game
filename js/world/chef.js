@@ -16,7 +16,7 @@ function arrive(world) {
   const { rng, ring } = world, n = ring.next, chef = world.chef;
   for (let i = 0; i < 40; i++) {
     const a = rng.angle(), q = rng.range(0, n.r * 0.6), x = n.x + Math.cos(a) * q, y = n.y + Math.sin(a) * q;
-    if (insideMap(x, y, 80) && isClear(world, x, y, CHEF.radius + 20) && !isOutside(ring, x, y, 40)) {
+    if (insideMap(world, x, y, 80) && isClear(world, x, y, CHEF.radius + 20) && !isOutside(ring, x, y, 40)) {
       Object.assign(chef, { here: true, x, y, timer: CHEF.stay, uses: CHEF.uses });
       emit(world, 'chefArrive', { x, y });
       return;
