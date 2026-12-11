@@ -1,0 +1,171 @@
+/*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
+// The 3D stages, as data in each 2D theme's colours: sky, fog, sunlight, how each prop
+// looks (palm, pine, chocolate hill, hut, church ruin, boulder) and the scenery outside the
+// field, so there's something to see in every direction. Nothing here needs Three.js.
+// Units are the field's pixels: the field's x is 3D x, its y is 3D z, and 3D y is height.
+import { MAP_SIZE } from '../core/config.js';
+import { createRng } from '../shared/random.js';
+import { mixHex, shadeHex } from '../shared/color.js';
+
+export const STAGES = {
+  chocolate: { sky: '#bfe6ff', fog: '#cfe7c4', hemi: ['#e8f6ff', '#6b8a3c'], sun: '#fff2d2', scenery: 'hills' },
+  boracay: { sky: '#bdeeff', fog: '#c8eef0', hemi: ['#f0fbff', '#c8b890'], sun: '#fff8e6', scenery: 'islands' },
+  banaue: { sky: '#cfe4ef', fog: '#c4d8cc', hemi: ['#eef6ff', '#4f7a3a'], sun: '#fff0d6', scenery: 'terraces' },
+  mayon: { sky: '#d8d4d0', fog: '#c9c0b8', hemi: ['#f2eee8', '#5a4a40'], sun: '#ffe6c8', scenery: 'volcano' },
+};
+
+export const WALL_HEIGHT = 34;
+const P = (shape, at, size, color, more = {}) => ({ shape, at, size, color, ...more });
+const leanOf = (o) => ((o.x * 7 + o.y * 13) % 100) / 100 - 0.5; // a steady random lean per tree
+
+// Trunks and solid bits are `solid` (merged, never fade); treetops are `canopy` (fade when you stand under).
+const TREES = {
+  palm(o, p) {
+    const lean = leanOf(o) * 0.5, top = [o.x + lean * 30, 96, o.y - 6], solid = [], canopy = [];
+    for (let i = 0; i < 4; i++) {
+      const k = i / 4;
+      solid.push(P('cyl', [o.x + lean * 30 * k * k, 96 * k, o.y - 6 * k], [o.c * 0.42 - i, 26], p.base, { dir: [lean * 0.3 * (k + 0.25), 1, -0.06] }));
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + o.x * 0.01, len = o.r * 0.62, d = [Math.cos(a), -0.32, Math.sin(a)];
+      canopy.push(P('ball', [top[0] + d[0] * len * 0.5, top[1] + d[1] * len * 0.5 + 4, top[2] + d[2] * len * 0.5], [o.r * 0.16, len * 0.55, 3], i % 2 ? p.top : p.light, { dir: d, normal: [0, 1, 0] }));
+    }
+    for (let i = 0; i < 3; i++) canopy.push(P('ball', [top[0] + Math.cos(i * 2.1) * 7, top[1] - 4, top[2] + Math.sin(i * 2.1) * 7], [6, 6, 6], '#7a4a24'));
+    return { solid, canopy };
+  },
+  pine(o, p) {
+    const solid = [P('cyl', [o.x, 0, o.y], [o.c * 0.4, 40], p.base)];
+    const canopy = [[0.95, 30, 50], [0.75, 58, 44], [0.5, 84, 38]].map(([k, y, h], i) => P('cone', [o.x, y, o.y], [o.r * k, h], i % 2 ? p.light : p.top));
+    return { solid, canopy };
+  },
+  tree(o, p) {
+    return { solid: [P('cyl', [o.x, 0, o.y], [o.c * 0.45, 50], p.base)], canopy: [P('ball', [o.x, 66, o.y], [o.r, o.r * 0.7, o.r], p.top)] };
+  },
+};
+
+const SOLIDS = {
+  hill(o, p) { // a Chocolate Hill: a tall rounded mound, grassy at the foot, brown above
+    return [
+      P('ball', [o.x, 0, o.y], [o.c * 1.02, o.c * 0.42, o.c * 1.02], '#6ea43c'),
+      P('ball', [o.x, 0, o.y], [o.c * 0.82, o.c * 1.25, o.c * 0.82], p.base),
+      P('ball', [o.x - o.c * 0.22, o.c * 0.82, o.y - o.c * 0.2], [o.c * 0.3, o.c * 0.3, o.c * 0.3], p.top, { line: false }),
+    ];
+  },
+  hut(o, p) { // walls on stilts under a thatched roof
+    const w = o.c * 1.7, d = o.c * 1.4, out = [];
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) out.push(P('cyl', [o.x + sx * w * 0.42, 0, o.y + sz * d * 0.42], [3, 16], '#4a3220'));
+    out.push(P('box', [o.x, 30, o.y], [w, 28, d], p.base));
+    out.push(P('box', [o.x, 26, o.y + d / 2 + 0.6], [w * 0.22, 20, 1], '#4a3220', { line: false }));
+    out.push(P('pyramid', [o.x, 42, o.y], [o.c * 1.5, 50, o.c * 1.3], mixHex(p.top, '#d8b46a', 0.35))); // thatch
+    out.push(P('pyramid', [o.x, 40, o.y], [o.c * 1.58, 8, o.c * 1.38], shadeHex(p.top, 0.85), { line: false })); // the eaves
+    return out;
+  },
+  ruin(o, p) { // a broken stone church wall with an arch, after the 1814 eruption
+    const w = o.c * 2, cols = [62, 78, 48, 70, 40], out = [];
+    cols.forEach((h, i) => out.push(P('box', [o.x - w / 2 + (w / cols.length) * (i + 0.5), h / 2, o.y], [w / cols.length + 0.5, h, 16], i % 2 ? p.base : shadeHex(p.base, 0.93))));
+    out.push(P('box', [o.x, 22, o.y + 8.6], [o.c * 0.6, 44, 1], '#3a2a22', { line: false }));
+    out.push(P('ball', [o.x, 44, o.y + 8.6], [o.c * 0.3, o.c * 0.3, 0.6], '#3a2a22', { line: false }));
+    out.push(P('box', [o.x - w * 0.3, 40, o.y + 8.4], [w * 0.2, 5, 1], p.top, { line: false }));
+    out.push(P('box', [o.x + w * 0.3, 52, o.y + 8.4], [w * 0.2, 5, 1], p.top, { line: false }));
+    out.push(P('box', [o.x - w / 2 + 8, 20, o.y - 22], [16, 40, 36], p.base));
+    return out;
+  },
+  round(o, p) {
+    return [
+      P('ball', [o.x, o.c * 0.2, o.y], [o.c, o.c * 0.8, o.c], p.base),
+      P('ball', [o.x - o.c * 0.25, o.c * 0.72, o.y - o.c * 0.25], [o.c * 0.45, o.c * 0.3, o.c * 0.45], p.top, { line: false }),
+    ];
+  },
+  crate(o, p) {
+    return [P('box', [o.x, o.c * 0.6, o.y], [o.c * 2, o.c * 1.2, o.c * 1.7], p.base), P('box', [o.x, o.c * 1.2, o.y], [o.c * 2 - 4, 2, o.c * 1.7 - 4], p.top, { line: false })];
+  },
+};
+
+/** One prop: { solid: parts that never change, canopy: parts that fade when you stand under them }. */
+export function propParts(o, p) {
+  if (o.shape === 'tree') return (TREES[p.look] || TREES.tree)(o, p);
+  return { solid: (SOLIDS[p.look] || SOLIDS[o.shape] || SOLIDS.round)(o, p), canopy: [] };
+}
+
+/** A wall: a solid block with posts along its top (bamboo poles, or stones on terrace walls). */
+export function wallParts(w, wall) {
+  const long = Math.max(w.w, w.h), across = w.w >= w.h, n = Math.max(2, Math.round(long / 22)), out = [
+    P('box', [w.x + w.w / 2, WALL_HEIGHT / 2, w.y + w.h / 2], [w.w, WALL_HEIGHT, w.h], wall.color),
+  ];
+  for (let i = 0; i < n; i++) {
+    const k = (i + 0.5) / n, x = across ? w.x + w.w * k : w.x + w.w / 2, z = across ? w.y + w.h / 2 : w.y + w.h * k;
+    out.push(P('cyl', [x, WALL_HEIGHT - 4, z], [Math.min(w.w, w.h) * 0.38, 8 + (i % 2) * 3], wall.top, { line: false }));
+  }
+  return out;
+}
+
+/** A grass or bush patch from its puffs: dark puffs, light tops, little flowers or grains. */
+export const coverParts = (b, cover) => [
+  ...b.puffs.map(([px, py, pr]) => P('ball', [b.x + px, pr * 0.35, b.y + py], [pr, pr * 0.75, pr], cover.color)),
+  ...b.puffs.map(([px, py, pr]) => P('ball', [b.x + px - pr * 0.15, pr * 0.75, b.y + py - pr * 0.2], [pr * 0.6, pr * 0.4, pr * 0.6], cover.light, { line: false })),
+  ...b.puffs.map(([px, py, pr]) => P('ball', [b.x + px * 0.7, pr * 1.02, b.y + py * 0.7], [3.5, 3.5, 3.5], cover.dots, { line: false })),
+];
+
+/** The low border around the field. */
+export const edgeParts = (color) => [
+  [MAP_SIZE / 2, -8, MAP_SIZE + 32, 16], [MAP_SIZE / 2, MAP_SIZE + 8, MAP_SIZE + 32, 16],
+  [-8, MAP_SIZE / 2, 16, MAP_SIZE], [MAP_SIZE + 8, MAP_SIZE / 2, 16, MAP_SIZE],
+].map(([x, z, w, d]) => P('box', [x, 3, z], [w, 6, d], color));
+
+// ---- scenery outside the field ----
+function ringSpots(rng, count, near, far) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const side = i % 4, along = rng.range(-far, MAP_SIZE + far), away = rng.range(near, far);
+    out.push(side === 0 ? [along, -away] : side === 1 ? [along, MAP_SIZE + away] : side === 2 ? [-away, along] : [MAP_SIZE + away, along]);
+  }
+  return out;
+}
+
+const SCENERY = {
+  hills(theme, rng) { // more Chocolate Hills rolling away in every direction
+    return ringSpots(rng, 56, 120, 1100).flatMap(([x, z]) => {
+      const c = rng.range(60, 130);
+      return SOLIDS.hill({ x, y: z, c }, { base: rng.chance(0.5) ? '#9a6a3a' : '#8a7a3a', top: '#c08a50' });
+    });
+  },
+  islands(theme, rng) { // little sandbars with palms out in the turquoise water
+    return ringSpots(rng, 18, 250, 1100).flatMap(([x, z]) => {
+      const r = rng.range(50, 110), palm = { look: 'palm', base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' }, o = { x, y: z, r: 54, c: 22 };
+      const tree = TREES.palm(o, palm);
+      return [P('ball', [x, -6, z], [r, 12, r * 0.8], '#f7f0de'), ...tree.solid, ...tree.canopy];
+    });
+  },
+  terraces(theme, rng) { // rice terraces stepping up the mountains around the field
+    const out = [];
+    for (let step = 0; step < 6; step++) {
+      const gap = 90 + step * 120, h = 26 + step * 30, color = step % 2 ? '#7cbf52' : '#6aae44';
+      for (const [x, z, w, d] of [
+        [MAP_SIZE / 2, -gap, MAP_SIZE + gap * 2, 110], [MAP_SIZE / 2, MAP_SIZE + gap, MAP_SIZE + gap * 2, 110],
+        [-gap, MAP_SIZE / 2, 110, MAP_SIZE + gap * 2], [MAP_SIZE + gap, MAP_SIZE / 2, 110, MAP_SIZE + gap * 2],
+      ]) out.push(P('box', [x, h / 2 - 10, z], [w, h, d], color, { line: step === 0 }));
+    }
+    for (const [x, z] of ringSpots(rng, 30, 160, 800)) out.push(...TREES.pine({ x, y: z, r: 50, c: 20 }, { base: '#6b4423', top: '#2f6e3a', light: '#4c9a52' }).canopy);
+    return out;
+  },
+  volcano(theme, rng) { // Mayon's near-perfect cone to the north, with lava rocks all around
+    const out = [
+      P('cone', [MAP_SIZE / 2, -40, -1700], [1500, 1900], '#7a7068'),
+      P('cone', [MAP_SIZE / 2, 1300, -1700], [430, 560], '#a49a90', { line: false }),
+      P('ball', [MAP_SIZE / 2 + 60, 1920, -1700], [120, 70, 120], '#e8e4e0', { line: false }),
+      P('ball', [MAP_SIZE / 2 + 200, 2010, -1660], [90, 50, 90], '#f2eeea', { line: false }),
+    ];
+    for (const [x, z] of ringSpots(rng, 40, 100, 900)) {
+      const c = rng.range(30, 70);
+      out.push(...SOLIDS.round({ x, y: z, c }, { base: '#4e4644', top: '#6e6462' }));
+    }
+    return out;
+  },
+};
+
+/** The scenery outside the field for a theme, always the same for the same theme. */
+export function sceneryParts(themeId, theme) {
+  const stage = STAGES[themeId] || STAGES.chocolate;
+  return (SCENERY[stage.scenery] || (() => []))(theme, createRng(themeId.length * 977 + 13));
+}
+
