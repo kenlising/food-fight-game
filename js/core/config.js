@@ -1,11 +1,26 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Every tuning knob in one place. Change a number here to rebalance the game.
 
-export const MAP_SIZE = 2600;
-export const FIGHTER_COUNT = 8;
+export const MAP_SIZE = 2600; // the base field size; each mode scales it (see MODES)
+export const FIGHTER_COUNT = 8; // in a solo match
+
+// Ways to play: how many teams, how many animals per team, and how much bigger the field is.
+// Everything on the field (props, cover, loot, the ring) grows with the area, so a big map
+// feels as full as a small one. Teammates can't hurt each other; the last team standing wins.
+export const MODES = {
+  solo: { label: 'Solo', teams: 8, teamSize: 1, scale: 1.6 },
+  trio: { label: '3 vs 3', teams: 2, teamSize: 3, scale: 1.5 },
+  quad: { label: '4 vs 4', teams: 2, teamSize: 4, scale: 1.6 },
+  five: { label: '5 vs 5', teams: 2, teamSize: 5, scale: 1.7 },
+  squads: { label: 'Squads: 12 teams of 5', teams: 12, teamSize: 5, scale: 3 },
+};
+export const DEFAULT_MODE = 'solo';
+/** A team mode's field is this many pixels across. */
+export const mapSizeFor = (mode) => Math.round(MAP_SIZE * (MODES[mode] || MODES.solo).scale);
 export const TICK = 1 / 60; // the game rules always advance in steps of this many seconds
 
 export const FIGHTER = {
+  spawnGap: 70, // how far apart teammates start
   radius: 22,
   speedScale: 62, // animal speed x this = pixels per second
   dashTime: 0.18,
@@ -24,10 +39,10 @@ export const FIGHTER = {
 // The marching-ant ring: each radius is one circle; it waits, then shrinks to the next.
 export const RING = {
   radii: [1900, 1250, 850, 560, 340, 180, 70],
-  shrinkTime: 16,
+  shrinkTime: 18,
   closeSpeed: 4, // after the final circle's wait, it keeps closing this many pixels a second, so every match ends
-  firstWait: 20,
-  minWait: 10,
+  firstWait: 30,
+  minWait: 12,
   baseDps: 3,
   dpsPerPhase: 2.2,
   tick: 0.5,
@@ -69,7 +84,7 @@ export const ARMOR_LOOT = { start: 9, max: 12, chance: 0.15, level2Chance: 0.2 }
 export const CHEF = { firstArrive: 25, stay: 30, away: 18, uses: 4, reach: 60, radius: 26 };
 
 // For the first seconds CPUs focus on grabbing food and only fight whoever comes close.
-export const CALM_START = { time: 15, sight: 280 };
+export const CALM_START = { time: 20, sight: 280 };
 
 // Bot skill is aim accuracy and lead (0 to 1), react multiplies how long they
 // take to start shooting a new target, sight is how far they can spot you.
@@ -79,3 +94,21 @@ export const DIFFICULTY = {
   hard: { label: 'Hard', skill: [0.8, 1], react: 0.5, sight: 720, skillUse: 1 },
 };
 export const DEFAULT_DIFFICULTY = 'normal';
+
+// The drop-in: everyone rides the Fiesta Balloon across the field, jumps, and glides down.
+// height: how high the balloon flies; speed: how fast it crosses (px/s); fall: how fast a glider
+// sinks; glideSpeed: sideways gliding speed as a share of running speed. CPU teams spread their
+// landing spots out over the field (see world/drop.js), so the first fights take a while.
+export const DROP = { height: 600, speed: 230, fall: 80, glideSpeed: 1.7 };
+
+// The chef's air deliveries: from this ring phase on, one crate per phase floats down into the
+// next circle carrying best-quality food and top armor. lure: how far CPUs will go for one.
+export const AIRDROP = { fromPhase: 1, height: 900, fall: 70, foods: 2, lure: 1300 };
+
+// Team modes: knocked down instead of out while a teammate stands. downHp: damage a downed
+// animal can still take; bleed: how fast that drains (per second); crawl: speed while down;
+// time: seconds to revive; reach: how close a reviver must stand; hp: health after a revive.
+export const REVIVE = { downHp: 90, bleed: 3, crawl: 0.3, time: 4, reach: 60, hp: 0.3 };
+
+// Pings: marks for your team. life: seconds a ping lasts; max: pings one animal can have up.
+export const PING = { life: 12, max: 3, reach: 90 };
