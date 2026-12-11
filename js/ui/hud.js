@@ -2,7 +2,7 @@
 // The heads-up display: health, the two food slots, skill/dash/eat buttons,
 // effects, kill feed and minimap. It only touches the page when a value changes,
 // which keeps phones smooth.
-import { MAP_SIZE, FIGHTER, ULT } from '../core/config.js';
+import { FIGHTER, ULT } from '../core/config.js';
 import { TAU, distXY } from '../shared/math.js';
 import { byId, el } from '../shared/dom.js';
 import { FOODS, FOOD_ROLES } from '../items/foods.js';
@@ -14,13 +14,18 @@ import { STATUSES, hasStatus } from '../fighters/status.js';
 import { ROLES, roleMul } from '../fighters/roles.js';
 import { ARMOR, ARMOR_SLOTS, MAX_LEVEL } from '../items/armor.js';
 import { chefOffer } from '../world/chef.js';
+import { reviveTarget } from '../fighters/revive.js';
+import { REVIVE } from '../core/config.js';
 import { ringStatus, isOutside } from '../world/ring.js';
 import { THEMES } from '../world/themes.js';
 import { drawArmorIcon, drawFoodIcon } from '../render2d/sprites.js';
 import { STICK } from '../input/controls.js';
 import { plural } from './text.js';
+import { squadLeader, landingSpot } from '../fighters/squad.js';
+import { dropProgress } from '../world/drop.js';
 
 const MINIMAP_EVERY = 6; // redraw the minimap every few frames
+export const PING_COLORS = { enemy: '#ff4a3a', loot: '#ffd23a', go: '#4aa8ff' };
 
 /** Runs fn on press: instantly for touch and mouse, and on Enter/Space from the keyboard. */
 function bindPress(node, fn) {
@@ -43,7 +48,7 @@ function buildSlot(button, index) {
 export function createHud(controls) {
   const $ = byId;
   const r = Object.fromEntries(['hud', 'hudAlive', 'hudKills', 'hudRing', 'hpBar', 'hpText', 'statusList', 'feed', 'prompt', 'warn', 'vignette',
-    'armorList', 'bSkill', 'bSkillName', 'bUlt', 'bUltName', 'bDash', 'bEat', 'bEatText', 'bGrab', 'bGrabText', 'bDrop', 'minimap', 'stickMove', 'stickAim'].map((id) => [id, $(id)]));
+    'armorList', 'bSkill', 'bSkillName', 'bUlt', 'bUltName', 'bDash', 'bEat', 'bEatText', 'bGrab', 'bGrabText', 'bDrop', 'bFire', 'bPing', 'squad', 'squadCtl', 'bLead', 'bSolo', 'minimap', 'stickMove', 'stickAim'].map((id) => [id, $(id)]));
   const slots = [0, 1].map((i) => buildSlot($(`slot${i}`), i));
   const armorChips = ARMOR_SLOTS.map((slot) => {
     const icon = el('canvas', { width: 48, height: 48 }), level = el('span');
@@ -68,14 +73,35 @@ export function createHud(controls) {
       node.style.setProperty(name, value);
     }
   };
+  const setButton = (node, text, key) => {
+    if (cache.get(node) === text) return;
+    cache.set(node, text);
+    node.replaceChildren(text, el('kbd', { text: key }));
+  };
   const setList = (node, key, items) => {
     if (cache.get(node) === key) return;
     cache.set(node, key);
     node.replaceChildren(...items);
   };
 
-  for (const [node, action] of [[r.bSkill, 'skill'], [r.bUlt, 'ult'], [r.bDash, 'dash'], [r.bEat, 'eat'], [r.bGrab, 'grab'], [r.bDrop, 'drop']]) bindPress(node, () => controls.press(action));
+  for (const [node, action] of [[r.bSkill, 'skill'], [r.bUlt, 'ult'], [r.bDash, 'dash'], [r.bEat, 'eat'], [r.bGrab, 'grab'], [r.bDrop, 'drop'], [r.bPing, 'ping'], [r.bLead, 'lead'], [r.bSolo, 'split']]) bindPress(node, () => controls.press(action));
   slots.forEach((s, i) => bindPress(s.button, () => controls.pickSlot(i)));
+  // Tap or click the minimap to ping that spot (from the balloon, that picks where your squad lands).
+  let mapSize = 0;
+  r.minimap.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const box = r.minimap.getBoundingClientRect();
+    if (!mapSize || !box.width) return;
+    controls.pingAt(((e.clientX - box.left) / box.width) * mapSize, ((e.clientY - box.top) / box.height) * mapSize);
+  });
+  // Throw (third and first person on touch screens): keeps throwing while held.
+  r.bFire.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    r.bFire.setPointerCapture?.(e.pointerId);
+    controls.holdFire(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) r.bFire.addEventListener(type, () => controls.holdFire(false));
 
   function updateSlot(s, weapon, active) {
     const sig = weapon ? `${weapon.type}:${weapon.tier}` : 'empty';
@@ -109,8 +135,23 @@ export function createHud(controls) {
     }
   }
 
-  function drawMinimap(world, me) {
-    const size = r.minimap.width, k = size / MAP_SIZE, { ring } = world;
+  /** facing: in the third and first person views, the way you look (drawn as an arrow), else null. */
+  /** What to tell you on the way down: when to jump, who leads, and how to pick a landing spot. */
+  function airPrompt(world, me) {
+    const touch = controls.touchMode, team = world.teams !== world.fighters.length && world.fighters.some((f) => f !== me && f.alive && f.team === me.team);
+    const spot = team && !me.solo ? landingSpot(world, me.team) : null, leader = team ? squadLeader(world, me.team) : null;
+    if (me.air.phase !== 'ride') return spot && world.squads[me.team].spot ? 'Glide to the landing spot (the blue mark)' : 'Steer to pick your landing spot';
+    const jump = touch ? 'Dash: jump' : 'Space: jump';
+    if (!team) return touch ? 'Tap Dash to jump!' : 'Press Space or click to jump!';
+    if (me.solo) return `Going solo · ${jump}`;
+    const pick = touch ? 'tap the map: landing spot' : 'Z or map: landing spot';
+    if (leader !== me) return `${leader.name || leader.animal.name} leads the landing · ${pick}`;
+    if (world.squads[me.team].spot && dropProgress(world.drop) >= world.squads[me.team].spot.jumpAt) return 'Jump now to reach the landing spot!';
+    return `You lead the squad · ${jump} · ${pick}`;
+  }
+
+  function drawMinimap(world, me, facing) {
+    const size = r.minimap.width, k = size / world.size, { ring } = world;
     mini.setTransform(1, 0, 0, 1, 0, 0);
     mini.fillStyle = THEMES[world.theme].ground;
     mini.fillRect(0, 0, size, size);
@@ -130,7 +171,7 @@ export function createHud(controls) {
     mini.arc(ring.next.x * k, ring.next.y * k, ring.next.r * k, 0, TAU);
     mini.stroke();
     mini.setLineDash([]);
-    const radar = me?.alive && (hasStatus(me, 'keen') ? MAP_SIZE : ROLES[me.animal.role]?.radar);
+    const radar = me?.alive && (hasStatus(me, 'keen') ? world.size : ROLES[me.animal.role]?.radar);
     if (radar) {
       // Scouts see rivals close by (but not hidden ones) on the minimap.
       mini.fillStyle = '#e8394a';
@@ -149,15 +190,103 @@ export function createHud(controls) {
       mini.fillRect(world.chef.x * k - 7, world.chef.y * k - 7, 14, 14);
       mini.strokeRect(world.chef.x * k - 7, world.chef.y * k - 7, 14, 14);
     }
+    const d = world.drop;
+    const spot = d && !d.done && world.squads?.[me.team]?.spot;
+    if (spot && !me.solo) { // your squad's landing spot
+      mini.strokeStyle = '#4aa8ff';
+      mini.lineWidth = 3;
+      mini.beginPath();
+      mini.arc(spot.x * k, spot.y * k, 9, 0, TAU);
+      mini.moveTo(spot.x * k - 5, spot.y * k - 5);
+      mini.lineTo(spot.x * k + 5, spot.y * k + 5);
+      mini.moveTo(spot.x * k + 5, spot.y * k - 5);
+      mini.lineTo(spot.x * k - 5, spot.y * k + 5);
+      mini.stroke();
+    }
+    if (d && !d.done) { // the balloon's route, and the balloon
+      mini.strokeStyle = 'rgba(255,255,255,.8)';
+      mini.lineWidth = 2;
+      mini.setLineDash([3, 4]);
+      mini.beginPath();
+      mini.moveTo(d.ax * k, d.ay * k);
+      mini.lineTo(d.bx * k, d.by * k);
+      mini.stroke();
+      mini.setLineDash([]);
+      mini.fillStyle = '#ff7a5a';
+      mini.fillRect(d.x * k - 6, d.y * k - 4, 12, 8);
+    }
+    for (const c of world.airdrops) { // air deliveries on their way down
+      mini.fillStyle = '#ffd23a';
+      mini.strokeStyle = '#2a1a14';
+      mini.lineWidth = 2;
+      mini.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a2 = (i / 10) * TAU - Math.PI / 2, rr = i % 2 ? 4 : 9;
+        mini.lineTo(c.x * k + Math.cos(a2) * rr, c.y * k + Math.sin(a2) * rr);
+      }
+      mini.closePath();
+      mini.fill();
+      mini.stroke();
+    }
+    for (const pg of world.pings) { // your team's pings
+      if (pg.team !== me?.team) continue;
+      mini.fillStyle = PING_COLORS[pg.kind];
+      mini.strokeStyle = '#2a1a14';
+      mini.lineWidth = 2;
+      mini.beginPath();
+      mini.moveTo(pg.x * k, pg.y * k - 7);
+      mini.lineTo(pg.x * k + 6, pg.y * k);
+      mini.lineTo(pg.x * k, pg.y * k + 7);
+      mini.lineTo(pg.x * k - 6, pg.y * k);
+      mini.closePath();
+      mini.fill();
+      mini.stroke();
+    }
+    // teammates always show, in blue
+    mini.fillStyle = '#4aa8ff';
+    mini.strokeStyle = '#2a1a14';
+    mini.lineWidth = 2;
+    for (const f of world.fighters) {
+      if (f === me || !f.alive || f.team !== me?.team) continue;
+      mini.beginPath();
+      mini.arc(f.x * k, f.y * k, 5, 0, TAU);
+      mini.fill();
+      mini.stroke();
+    }
     if (me?.alive) {
       mini.fillStyle = '#ffd23a';
       mini.strokeStyle = '#2a1a14';
       mini.lineWidth = 3;
       mini.beginPath();
-      mini.arc(me.x * k, me.y * k, 7, 0, TAU);
+      if (facing === null) mini.arc(me.x * k, me.y * k, 7, 0, TAU);
+      else { // an arrow pointing the way you look, so it's easy not to get lost
+        const x = me.x * k, y = me.y * k, c = Math.cos(facing), sn = Math.sin(facing);
+        mini.moveTo(x + c * 12, y + sn * 12);
+        mini.lineTo(x - c * 7 - sn * 8, y - sn * 7 + c * 8);
+        mini.lineTo(x - c * 3, y - sn * 3);
+        mini.lineTo(x - c * 7 + sn * 8, y - sn * 7 - c * 8);
+        mini.closePath();
+      }
       mini.fill();
       mini.stroke();
     }
+  }
+
+  /** Team modes: each teammate's name and health, and whether they're down or out. */
+  function updateSquad(world, me) {
+    const team = world.teams !== world.fighters.length, mates = team ? world.fighters.filter((f) => f.team === me.team && f !== me) : [];
+    const leader = team ? squadLeader(world, me.team) : null;
+    const key = `${leader?.id}:${me.solo}|` + mates.map((f) => `${f.id}:${f.solo}:${f.alive ? (f.downed ? 'd' + Math.ceil(f.downed.hp / 10) : Math.ceil((f.hp / f.maxHp) * 20)) : 'x'}`).join();
+    r.squadCtl.hidden = !team || !me.alive || !mates.some((f) => f.alive);
+    setButton(r.bLead, me.solo ? 'Rejoin & lead' : leader === me ? 'Pass lead' : 'Next leader', 'L');
+    setButton(r.bSolo, me.solo ? 'Rejoin' : 'Go solo', 'B');
+    setList(r.squad, key, mates.map((f) => {
+      const state = [!f.alive ? 'out' : f.downed ? 'down' : '', f === leader ? 'lead' : '', f.solo ? 'solo' : ''].filter(Boolean).join(' ');
+      const li = el('li', { class: state }, [el('b', { text: f.name || f.animal.name }), el('i')]);
+      li.style.setProperty('--hp', `${f.alive ? (f.downed ? (f.downed.hp / REVIVE.downHp) * 100 : (f.hp / f.maxHp) * 100) : 0}%`);
+      li.title = state === 'out' ? 'Out' : state === 'down' ? 'Knocked down' : 'Fighting';
+      return li;
+    }));
   }
 
   function placeStick(node, stick) {
@@ -170,14 +299,17 @@ export function createHud(controls) {
     node.style.setProperty('--ky', `${dy * k}px`);
   }
 
-  function update(world, viewerId, fx) {
+  /** facing: the way you look in the third and first person views, or null in the top view. */
+  function update(world, viewerId, fx, facing = null) {
     const me = world.fighters[viewerId];
     if (!me) return;
+    mapSize = world.size;
     const weapon = activeWeapon(me), skill = SKILLS[me.animal.skill], status = ringStatus(world.ring);
 
-    setText(r.hudAlive, `${world.aliveCount} alive`);
+    const solo = world.teams === world.fighters.length;
+    setText(r.hudAlive, solo ? `${world.aliveCount} alive` : `${plural(world.teamsAlive, 'team')} left`);
     setText(r.hudKills, plural(me.kills, 'splat'));
-    setText(r.hudRing, status.text);
+    setText(r.hudRing, world.drop && !world.drop.done ? 'Dropping in…' : status.text);
     r.hudRing.classList.toggle('urgent', status.urgent);
 
     setVar(r.hpBar, '--hp', `${Math.max(0, (me.hp / me.maxHp) * 100).toFixed(1)}%`);
@@ -202,13 +334,22 @@ export function createHud(controls) {
     r.bEat.disabled = !weapon || Boolean(me.eating);
     r.bDrop.disabled = !weapon;
 
-    // The grab button: the chef comes first, then swapping for food on the ground.
-    const offer = me.alive && chefOffer(world, me);
+    updateSquad(world, me);
+    // The grab button: reviving a teammate comes first, then the chef, then swapping for food on the ground.
+    const mate = me.alive && !me.air && reviveTarget(world, me);
+    const offer = !mate && me.alive && chefOffer(world, me);
     const ground = !offer && me.alive && reachableWeapon(world, me);
     const swap = ground && !hasFreeSlot(me);
-    r.bGrab.hidden = !offer && !swap;
+    r.bGrab.hidden = !offer && !swap && !mate;
     let button = '', prompt = '';
-    if (offer) {
+    const reviving = world.fighters[me.reviving];
+    if (reviving?.downed) {
+      button = `Reviving ${Math.floor((reviving.downed.revive / REVIVE.time) * 100)}%`;
+      prompt = `Stay close: reviving ${reviving.name || reviving.animal.name}…`;
+    } else if (mate) {
+      button = `Revive ${mate.name || mate.animal.name}`;
+      prompt = `E: revive ${mate.name || mate.animal.name}`;
+    } else if (offer) {
       const { piece, food } = offer, name = ARMOR[piece.slot].name, gives = FOODS[food.type].name;
       const what = piece.level < MAX_LEVEL ? `${name} to Lv ${piece.level + 1}` : `repair ${name}`;
       button = `Chef: ${what}`;
@@ -219,13 +360,16 @@ export function createHud(controls) {
       prompt = `E to swap for ${swapText}`;
     }
     setText(r.bGrabText, button);
-    setText(r.prompt, controls.touchMode ? (offer ? `Gives your ${FOODS[offer.food.type].name}` : '') : prompt);
-    setText(r.warn, me.alive && isOutside(world.ring, me.x, me.y) ? 'Get inside the ring! The ants are biting!' : '');
+    if (me.air) prompt = airPrompt(world, me);
+    setText(r.prompt, controls.touchMode && !me.air ? (offer ? `Gives your ${FOODS[offer.food.type].name}` : '') : prompt);
+    const warn = me.downed ? `You're down! Crawl to a teammate (${Math.ceil(me.downed.hp / REVIVE.bleed)}s left)`
+      : me.alive && !me.air && isOutside(world.ring, me.x, me.y) ? 'Get inside the ring! The ants are biting!' : '';
+    setText(r.warn, warn);
 
     setVar(r.vignette, '--hurt', fx.hurt.toFixed(2));
     placeStick(r.stickMove, controls.sticks.move);
     placeStick(r.stickAim, controls.sticks.aim);
-    if (frame++ % MINIMAP_EVERY === 0) drawMinimap(world, me);
+    if (frame++ % (facing === null && !me.air ? MINIMAP_EVERY : 2) === 0) drawMinimap(world, me, facing);
   }
 
   return { update, show: (on) => (r.hud.hidden = !on) };
