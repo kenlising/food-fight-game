@@ -1,0 +1,279 @@
+/*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
+// Attacking, flying food, damage and knockouts.
+import { FIGHTER, RING, ULT } from '../core/config.js';
+import { emit } from '../core/events.js';
+import { angleDiff, clamp, distXY, removeWhere, circleHitsRect, unit } from '../shared/math.js';
+import { FOODS, PAW } from '../items/foods.js';
+import { weaponPower } from '../items/quality.js';
+import { activeWeapon, autoSelect, wear } from '../items/inventory.js';
+import { addWeaponLoot, addArmorLoot } from '../items/loot.js';
+import { absorbWithArmor, armorPieces, emptyArmor } from '../items/armor.js';
+import { isOutside, stormDps } from '../world/ring.js';
+import { addHazard } from '../world/hazards.js';
+import { isBusy, knock, chargeUlt } from './fighter.js';
+import { applyStatus, statMul, absorbWithShield } from './status.js';
+import { roleMul } from './roles.js';
+
+const BOOMERANG_MAX_TRIP = 3.5; // gives up returning after this many ranges of travel
+const BURN_TICK = 0.5; // burning hurts this often
+const PUSH = 160; // default knockback from a thrown hit
+// What a fortune cookie can give: [effect, seconds, value].
+const FORTUNES = [['speed', 6], ['power', 6], ['rapid', 6], ['shield', 8, 30], ['regen', 5, 6], ['invisible', 4]];
+
+export const fighterById = (world, id) => world.fighters[id] || null;
+
+export function attack(world, f) {
+  if (f.cooldown > 0 || f.eating || isBusy(f)) return false;
+  autoSelect(f);
+  const weapon = activeWeapon(f), type = weapon ? weapon.type : PAW, food = FOODS[type];
+  const power = (weapon ? weaponPower(weapon) : 1) * statMul(f, 'damage') * roleMul(f, `${food.role}Damage`);
+  f.cooldown = food.cooldown * statMul(f, 'cooldown') * roleMul(f, `${food.role}Cooldown`);
+  if (food.kind === 'drink') sip(world, f, type, food);
+  else if (food.kind === 'trap') dropTrap(world, f, type, food);
+  else {
+    f.reveal = FIGHTER.revealTime;
+    if (food.kind === 'melee') swing(world, f, type, food, power);
+    else launch(world, f, type, food, power);
+  }
+  if (weapon) wear(world, f, f.active, food.role === 'support' ? roleMul(f, 'supportWear') : 1);
+  return true;
+}
+
+function sip(world, f, type, food) {
+  const [name, time, value = 0] = food.drink === 'fortune' ? world.rng.pick(FORTUNES) : food.drink;
+  applyStatus(f, name, time * roleMul(f, 'supportTime'), value);
+  emit(world, 'drink', { id: f.id, x: f.x, y: f.y, food: type, status: name });
+}
+
+/** Drops the trap just behind the fighter, so they don't step on their own. */
+function dropTrap(world, f, type, food) {
+  const back = f.r + 18;
+  addHazard(world, food.trap, f.x - Math.cos(f.angle) * back, f.y - Math.sin(f.angle) * back, f.id, roleMul(f, 'supportTime'));
+  emit(world, 'trap', { id: f.id, x: f.x, y: f.y, food: type });
+}
+
+function swing(world, f, type, food, power) {
+  f.swing = FIGHTER.swingTime;
+  emit(world, 'swing', { id: f.id, x: f.x, y: f.y, angle: f.angle, range: food.range, food: type });
+  for (const t of world.fighters) {
+    if (t === f || !canBeHit(t)) continue;
+    const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
+    if (d > food.range + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > food.arc) continue;
+    hurt(world, t, food.damage * power, f, food.name);
+    // A pull (negative knockback) stops short of the attacker instead of flinging past.
+    const force = food.knockback < 0 ? Math.max(food.knockback, -(d - f.r - t.r) * FIGHTER.knockDecay) : food.knockback;
+    knock(t, dx / d, dy / d, force);
+    if (food.stun) applyStatus(t, 'stun', food.stun, 0, f.id);
+  }
+}
+
+/** Throws one shot, or a fan of pellets spread evenly around the aim. */
+function launch(world, f, type, food, power) {
+  const n = food.pellets || 1, jitter = food.jitter ?? 0.03;
+  for (let i = 0; i < n; i++) {
+    const fan = n > 1 ? (i / (n - 1) - 0.5) * food.spread : 0, a = f.angle + fan + world.rng.range(-jitter, jitter);
+    world.shots.push({
+      x: f.x + Math.cos(a) * f.r, y: f.y + Math.sin(a) * f.r, dx: Math.cos(a), dy: Math.sin(a),
+      speed: food.speed * 60, travelled: 0, power, owner: f.id, food: type, r: food.radius,
+      maxDist: food.kind === 'lob' ? clamp(f.aimDist, 80, food.range) : food.range,
+      phase: 'out', hit: [], fuse: food.fuse || 0, stuckTo: -1, landed: false, ox: 0, oy: 0,
+    });
+  }
+  emit(world, 'throw', { id: f.id, x: f.x, y: f.y, food: type });
+}
+
+/** Puts a food's on-hit effect (burn, brain freeze) on whoever it hit. */
+function onHit(t, food, src) {
+  if (!food.onHit) return;
+  const [name, time, value = 0] = food.onHit;
+  applyStatus(t, name, time, value, src ? src.id : -1);
+}
+
+const canBeHit = (t) => t.alive && t.motion?.kind !== 'leap';
+
+/** pierce skips armor (the ants bite through it). */
+export function hurt(world, t, amount, src, cause, pierce = false) {
+  if (!t.alive) return;
+  const armored = pierce ? amount : absorbWithArmor(world, t, amount), dmg = absorbWithShield(t, armored);
+  if (dmg < armored) emit(world, 'block', { id: t.id, x: t.x, y: t.y });
+  if (dmg <= 0) return;
+  t.hp -= dmg;
+  chargeUlt(t, dmg * ULT.perDamageTaken);
+  if (src && src !== t) chargeUlt(src, dmg * ULT.perDamageDealt);
+  t.flash = FIGHTER.flashTime;
+  emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount: dmg, by: src ? src.id : -1 });
+  if (t.hp <= 0) knockOut(world, t, src, cause);
+}
+
+function knockOut(world, t, src, cause) {
+  t.alive = false;
+  t.hp = 0;
+  t.koBy = src ? src.id : -1;
+  t.koCause = cause || '';
+  t.slots.forEach((w, i) => w && addWeaponLoot(world, w, t.x + (i ? 24 : -24), t.y));
+  t.slots = t.slots.map(() => null);
+  armorPieces(t).forEach((p, i) => addArmorLoot(world, p, t.x + (i - 1) * 30, t.y + 26));
+  t.armor = emptyArmor();
+  world.aliveCount--;
+  t.place = world.aliveCount + 1;
+  if (src) src.kills++;
+  emit(world, 'ko', { id: t.id, x: t.x, y: t.y, by: t.koBy, cause: t.koCause });
+  if (world.aliveCount <= 1) {
+    const winner = world.fighters.find((f) => f.alive);
+    world.over = true;
+    world.winner = winner ? winner.id : -1;
+    if (winner) winner.place = 1;
+    emit(world, 'win', { id: world.winner });
+  }
+}
+
+/** Area damage with falloff (explosions, belly slams, pounces). */
+export function blast(world, src, x, y, radius, damage, force, cause, extra) {
+  for (const t of world.fighters) {
+    if (t === src || !canBeHit(t)) continue;
+    const d = distXY(t.x, t.y, x, y), reach = radius + t.r;
+    if (d >= reach) continue;
+    hurt(world, t, damage * (1 - (0.5 * d) / reach), src, cause);
+    knock(t, (t.x - x) / (d || 1), (t.y - y) / (d || 1), force);
+    if (extra) extra(t);
+  }
+}
+
+// ---- flying food: one mover per kind; each returns true when the shot is finished ----
+
+function advance(s, dt) {
+  s.x += s.dx * s.speed * dt;
+  s.y += s.dy * s.speed * dt;
+  s.travelled += s.speed * dt;
+}
+
+const hitsSolid = (world, s) =>
+  world.obstacles.some((o) => distXY(o.x, o.y, s.x, s.y) < o.c + s.r) ||
+  world.walls.some((w) => !w.fake && circleHitsRect(w, s.x, s.y, s.r));
+
+const touching = (world, s, skip = []) =>
+  world.fighters.find((t) => t.id !== s.owner && canBeHit(t) && !skip.includes(t.id) && distXY(t.x, t.y, s.x, s.y) < t.r + s.r);
+
+function explode(world, s) {
+  const food = FOODS[s.food];
+  const owner = fighterById(world, s.owner);
+  emit(world, 'boom', { x: s.x, y: s.y, r: food.blast, food: s.food });
+  blast(world, owner, s.x, s.y, food.blast, food.damage * s.power, food.knockback, food.name);
+  if (food.zone) addHazard(world, food.zone, s.x, s.y, s.owner, owner ? roleMul(owner, 'supportTime') : 1);
+}
+
+function splat(world, s, color = FOODS[s.food].color) {
+  emit(world, 'splat', { x: s.x, y: s.y, food: s.food, color });
+  return true;
+}
+
+function flyStraight(world, s, dt) {
+  advance(s, dt);
+  const food = FOODS[s.food];
+  const blocked = s.travelled > s.maxDist || hitsSolid(world, s);
+  const target = !blocked && touching(world, s);
+  if (!blocked && !target) return false;
+  if (food.blast) {
+    explode(world, s);
+    return true;
+  }
+  if (target) {
+    const owner = fighterById(world, s.owner);
+    hurt(world, target, food.damage * s.power, owner, food.name);
+    knock(target, s.dx, s.dy, food.push ?? PUSH);
+    onHit(target, food, owner);
+  }
+  return splat(world, s);
+}
+
+function flyLob(world, s, dt) {
+  advance(s, dt);
+  if (s.travelled < s.maxDist) return false;
+  explode(world, s);
+  const { cluster } = FOODS[s.food];
+  for (let i = 0; cluster && i < cluster.count; i++) {
+    const a = world.rng.angle(), kernel = FOODS.kernel;
+    world.shots.push({
+      x: s.x, y: s.y, dx: Math.cos(a), dy: Math.sin(a), speed: kernel.speed * 60, travelled: 0,
+      maxDist: world.rng.range(30, cluster.spread), power: s.power, owner: s.owner, food: 'kernel', r: kernel.radius,
+      phase: 'out', hit: [], fuse: 0, stuckTo: -1, landed: false, ox: 0, oy: 0,
+    });
+  }
+  return true;
+}
+
+function flyBoomerang(world, s, dt) {
+  const owner = fighterById(world, s.owner), food = FOODS[s.food];
+  if (s.phase === 'back') {
+    if (!owner?.alive || s.travelled > s.maxDist * BOOMERANG_MAX_TRIP) return splat(world, s);
+    [s.dx, s.dy] = unit(owner.x - s.x, owner.y - s.y);
+  }
+  advance(s, dt);
+  if (s.phase === 'out' && (s.travelled >= s.maxDist || hitsSolid(world, s))) {
+    s.phase = 'back';
+    s.hit = [];
+  }
+  if (s.phase === 'back' && owner && distXY(owner.x, owner.y, s.x, s.y) < owner.r + s.r) {
+    emit(world, 'catch', { id: owner.id, x: owner.x, y: owner.y });
+    return true;
+  }
+  const t = touching(world, s, s.hit);
+  if (t) {
+    s.hit.push(t.id);
+    hurt(world, t, food.damage * s.power, owner, food.name);
+    knock(t, s.dx, s.dy, 200);
+  }
+  return false;
+}
+
+function flySticky(world, s, dt) {
+  s.fuse -= dt;
+  const host = s.stuckTo >= 0 ? world.fighters[s.stuckTo] : null;
+  if (host?.alive) {
+    s.x = host.x + s.ox;
+    s.y = host.y + s.oy;
+  } else if (!s.landed && s.stuckTo < 0) {
+    advance(s, dt);
+    const t = touching(world, s);
+    if (t) {
+      Object.assign(s, { stuckTo: t.id, ox: (s.x - t.x) * 0.6, oy: (s.y - t.y) * 0.6 });
+      emit(world, 'stick', { id: t.id, x: s.x, y: s.y });
+    } else if (s.travelled > s.maxDist || hitsSolid(world, s)) s.landed = true;
+  }
+  if (s.fuse > 0) return false;
+  explode(world, s);
+  return true;
+}
+
+const MOVERS = { throw: flyStraight, lob: flyLob, boomerang: flyBoomerang, sticky: flySticky };
+
+export function updateShots(world, dt) {
+  removeWhere(world.shots, (s) => MOVERS[FOODS[s.food].kind](world, s, dt));
+}
+
+/** Burning hurts a little every half second; the kill goes to whoever lit them. */
+export function applyBurn(world, f, dt) {
+  const b = f.status.burn;
+  if (!b) {
+    f.burnTimer = 0;
+    return;
+  }
+  f.burnTimer += dt;
+  if (f.burnTimer < BURN_TICK) return;
+  f.burnTimer -= BURN_TICK;
+  hurt(world, f, b.value * BURN_TICK, fighterById(world, b.src), FOODS.chili.name);
+}
+
+/** The marching ants bite anyone outside the ring, a little every half second (unless a pangolin is feasting on them). */
+export function applyStorm(world, f, dt) {
+  const feast = f.status.antproof;
+  if (feast && isOutside(world.ring, f.x, f.y)) f.hp = Math.min(f.maxHp, f.hp + feast.value * dt);
+  if (feast || !isOutside(world.ring, f.x, f.y)) {
+    f.stormTimer = 0;
+    return;
+  }
+  f.stormTimer += dt;
+  if (f.stormTimer < RING.tick) return;
+  f.stormTimer = 0;
+  hurt(world, f, stormDps(world.ring) * RING.tick, null, 'ants', true);
+}
