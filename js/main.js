@@ -1,7 +1,7 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
-// Starts the game and runs the frame loop. It connects the pieces: rules
-// (core/), drawing (render2d/), controls (input/), screens (ui/) and sound (audio/).
-import { TICK, DIFFICULTY, DEFAULT_DIFFICULTY } from './core/config.js';
+// Starts the game and runs the frame loop. It connects the pieces: rules (core/), the 3D
+// view (render3d/), the Food Toss minigame (minigame/), controls (input/), screens (ui/) and sound (audio/).
+import { TICK, DIFFICULTY, DEFAULT_DIFFICULTY, MODES, DEFAULT_MODE } from './core/config.js';
 import { createWorld } from './core/world.js';
 import { stepWorld } from './core/step.js';
 import { drainEvents } from './core/events.js';
@@ -13,33 +13,55 @@ import { THEMES, THEME_IDS } from './world/themes.js';
 import { createAudio } from './audio/sound.js';
 import { createCamera, resizeCamera, cameraTarget, updateCamera } from './render/camera.js';
 import { createFx, handleEvents, updateFx } from './render/fx.js';
-import { create2dRenderer } from './render2d/renderer.js';
 import { canUse3d, load3d } from './render3d/load3d.js';
+import { createToss, stepToss, throwAt } from './minigame/toss.js';
+import { drawToss, toStage } from './minigame/toss2d.js';
 import { createControls } from './input/controls.js';
+import { aimAlong } from './input/assist.js';
 import { createHud } from './ui/hud.js';
-import { buildRoster, buildChoice, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia } from './ui/menu.js';
+import { buildRoster, buildChoice, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia, RANDOM, ROLE_TABS, animalsIn } from './ui/menu.js';
 import { resultText, plural } from './ui/text.js';
+import { angleDiff } from './shared/math.js';
 
 const RESULT_DELAY = { win: 1.2, lose: 1.8 };
 const DEMO_RESTART = 3; // seconds before the menu's background match starts over
 const MAX_STEPS = 6; // never run more than this many rule steps per frame (slow devices)
+const PREVIEW_CYCLE = { animal: 0.9, map: 3 }; // seconds per picture while "Random" is picked
+const VIEW_CHOICES = [
+  { id: 'top', label: 'Top-down', info: 'See the whole fight from above. The mouse aims.' },
+  { id: 'third', label: 'Third person', info: 'Behind your animal. You steer by where you look, and throws lock onto rivals ahead.' },
+  { id: 'first', label: 'First person', info: "Through your animal's eyes. You steer by where you look, and throws lock onto rivals ahead." },
+];
+const MODE_INFO = {
+  solo: 'Everyone for themselves: 8 animals, last one standing wins.',
+  trio: 'Your team of 3 against a team of 3.',
+  quad: 'Your team of 4 against a team of 4.',
+  five: 'Your team of 5 against a team of 5, on a slightly bigger map.',
+  squads: 'Your squad of 5 against 11 other squads: 60 animals on a much bigger map.',
+};
 const lowPower = matchMedia('(pointer: coarse)').matches;
 const has3d = canUse3d();
 
 // ---- saved settings (checked, since storage can hold anything) ----
 const pickOne = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
 const settings = {
-  animal: pickOne(load('animal', 0), ANIMALS.map((_, i) => i), 0),
+  animal: pickOne(load('animal', 0), [...ANIMALS.map((_, i) => i), RANDOM], 0),
+  roleFilter: pickOne(load('roleFilter', 'all'), ROLE_TABS, 'all'),
   difficulty: pickOne(load('difficulty', DEFAULT_DIFFICULTY), Object.keys(DIFFICULTY), DEFAULT_DIFFICULTY),
   theme: pickOne(load('theme', 'random'), ['random', ...THEME_IDS], 'random'),
-  view: has3d ? pickOne(load('view', '3d'), ['3d', '2d'], '3d') : '2d',
+  mode: pickOne(load('mode', DEFAULT_MODE), Object.keys(MODES), DEFAULT_MODE),
+  view: pickOne(load('view', 'top'), VIEW_CHOICES.map((v) => v.id), 'top'),
 };
-let wins = Number.isInteger(load('wins', 0)) ? load('wins', 0) : 0;
+const savedNumber = (key) => (Number.isInteger(load(key, 0)) ? load(key, 0) : 0);
+let wins = savedNumber('wins'), tossBest = savedNumber('tossBest');
 
 // ---- the pieces ----
-const app = { mode: 'menu', world: null, viewerId: -1, fx: createFx(lowPower), cam: createCamera(), acc: 0, last: performance.now(), time: 0, endTimer: 0, demoTimer: 0 };
+const app = {
+  mode: 'menu', activity: 'battle', resumeTo: 'play', world: null, toss: null, viewerId: -1, fx: createFx(lowPower), cam: createCamera(),
+  acc: 0, last: performance.now(), time: 0, endTimer: 0, demoTimer: 0, ratio: 1,
+};
 const canvas = byId('view');
-let renderer = create2dRenderer(canvas);
+let renderer = null, preview = null; // the 3D battle view and menu previews, once downloaded
 const audio = createAudio();
 const controls = createControls({
   surface: canvas,
@@ -54,86 +76,141 @@ const screens = { menu: byId('menu'), over: byId('over'), pause: byId('pause') }
 
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  renderer.resize(w, h, Math.min(devicePixelRatio || 1, lowPower ? 1.5 : 2));
+  app.ratio = Math.min(devicePixelRatio || 1, lowPower ? 1.5 : 2);
+  if (renderer) renderer.resize(w, h, app.ratio);
+  else [canvas.width, canvas.height] = [Math.round(w * app.ratio), Math.round(h * app.ratio)];
   resizeCamera(app.cam, w, h);
 }
 new ResizeObserver(resize).observe(canvas);
 
-// ---- 2D or 3D view (3D downloads the first time it's picked) ----
-function useRenderer(next) {
-  renderer.destroy();
-  renderer = next;
+// ---- the 3D view downloads right after the menu shows ----
+function without3d(note) {
+  renderer?.destroy();
+  renderer = preview = null;
   resize();
+  byId('playBtn').disabled = true;
+  byId('playBtn').textContent = 'Play';
+  byId('loadInfo').textContent = note;
+  document.body.classList.add('no-3d');
 }
-function showViewChoice(note = '') {
-  buildChoice(byId('viewChoice'), [{ id: '3d', label: '3D', disabled: !has3d, note: "This device can't show 3D" }, { id: '2d', label: '2D' }], settings.view, setView);
-  byId('viewInfo').textContent = note || (has3d ? '' : "This device can't show 3D, so the game uses 2D.");
-}
-function fallBackTo2d(note) {
-  settings.view = '2d';
-  if (renderer.kind !== '2d') useRenderer(create2dRenderer(canvas));
-  showViewChoice(note);
-}
-async function setView(id) {
-  settings.view = id;
-  save('view', id);
-  byId('viewInfo').textContent = '';
-  if (id === renderer.kind) return;
-  if (id === '2d') return useRenderer(create2dRenderer(canvas));
-  byId('viewInfo').textContent = 'Loading 3D…';
+async function start3d() {
+  if (!has3d) return without3d("This device can't run the 3D battle, but you can still play Food Toss!");
+  byId('playBtn').disabled = true;
+  byId('playBtn').textContent = 'Loading 3D…';
   try {
-    const make3d = await load3d();
-    if (settings.view !== '3d' || renderer.kind === '3d') return; // picked 2D again while loading
-    useRenderer(make3d(canvas, { lowPower, onLost: () => fallBackTo2d('3D stopped working on this device, so the game switched to 2D.') }));
-    byId('viewInfo').textContent = '';
+    const parts = await load3d();
+    renderer = parts.makeRenderer(canvas, {
+      lowPower,
+      onLost: () => {
+        if (app.activity === 'battle' && app.mode !== 'menu') toMenu();
+        without3d('3D stopped working on this device. Reload the page to try again, or play Food Toss.');
+      },
+    });
+    preview = parts.makePreview();
+    resize();
+    byId('playBtn').disabled = false;
+    byId('playBtn').textContent = 'Play';
   } catch {
-    fallBackTo2d("3D couldn't start on this device, so the game is using 2D.");
+    without3d("3D couldn't start on this device, but you can still play Food Toss!");
   }
 }
 
-// ---- modes: menu, play, paused, over ----
+// ---- modes: menu, play, toss (the minigame), paused, over ----
 function setMode(mode) {
   app.mode = mode;
+  if (mode !== 'play') controls.releaseMouse();
   for (const [name, node] of Object.entries(screens)) node.hidden = name !== (mode === 'paused' ? 'pause' : mode);
-  hud.show(mode !== 'menu' && app.viewerId >= 0);
-  document.body.classList.toggle('playing', mode === 'play');
+  hud.show(app.activity === 'battle' && mode !== 'menu' && app.viewerId >= 0);
+  document.body.classList.toggle('playing', mode === 'play' || mode === 'toss');
+}
+
+/** The camera view: the menu's background match is always seen from above. */
+function useView(view, yaw = 0) {
+  app.cam.view = view;
+  app.cam.yaw = yaw;
+  app.cam.pitch = 0;
+  app.cam.assist = -1;
+  controls.setView(view, yaw);
+  document.body.classList.toggle('pov', view !== 'top');
 }
 
 function startDemo() {
-  app.world = createWorld({ seed: randomSeed() });
+  app.world = createWorld({ seed: randomSeed(), drop: true });
+  useView('top');
   app.viewerId = -1;
   app.fx = createFx(lowPower);
   app.demoTimer = 0;
 }
 
-function startMatch() {
-  audio.unlock();
+/** The animal to play: the one picked, or a surprise from the chosen role tab. */
+function pickAnimal() {
+  if (settings.animal !== RANDOM) return settings.animal;
+  const pool = animalsIn(settings.roleFilter);
+  return pool[randomSeed() % pool.length];
+}
+
+function saveSettings() {
   for (const key of Object.keys(settings)) save(key, settings[key]);
-  app.world = createWorld({ seed: randomSeed(), theme: settings.theme, difficulty: settings.difficulty, humans: [{ animal: settings.animal }] });
+}
+
+function startMatch() {
+  if (!renderer) return;
+  audio.unlock();
+  saveSettings();
+  const animal = pickAnimal();
+  app.activity = 'battle';
+  app.world = createWorld({ seed: randomSeed(), theme: settings.theme, difficulty: settings.difficulty, mode: settings.mode, humans: [{ animal }], drop: true });
   app.viewerId = 0;
+  useView(settings.view, app.world.fighters[0].angle);
   app.fx = createFx(lowPower);
   app.endTimer = 0;
+  if (settings.animal === RANDOM) {
+    const me = app.world.fighters[0];
+    app.fx.floats.push({ x: me.x, y: me.y - 50, text: `You're the ${ANIMALS[animal].name}!`, color: '#ffd23a', life: 2.5 });
+  }
   controls.reset();
   setMode('play');
 }
 
+function startToss() {
+  audio.unlock();
+  saveSettings();
+  app.activity = 'toss';
+  app.toss = createToss(randomSeed(), pickAnimal());
+  controls.reset();
+  setMode('toss');
+}
+
 function toMenu() {
+  app.activity = 'battle';
   startDemo();
   showRecord();
   setMode('menu');
 }
 
 function togglePause() {
-  if (app.mode === 'play') setMode('paused');
-  else if (app.mode === 'paused') setMode('play');
+  if (app.mode === 'play' || app.mode === 'toss') {
+    app.resumeTo = app.mode;
+    setMode('paused');
+  } else if (app.mode === 'paused') setMode(app.resumeTo);
+}
+
+function showResult(title, body) {
+  byId('overTitle').textContent = title;
+  byId('overText').textContent = body;
+  setMode('over');
 }
 
 function finish() {
   const { title, body } = resultText(app.world, app.viewerId);
   if (app.world.fighters[app.viewerId].place === 1) save('wins', ++wins);
-  byId('overTitle').textContent = title;
-  byId('overText').textContent = body;
-  setMode('over');
+  showResult(title, body);
+}
+
+function finishToss() {
+  const s = app.toss, record = s.score > tossBest;
+  if (record) save('tossBest', (tossBest = s.score));
+  showResult(`Food Toss: ${plural(s.score, 'point')}`, `${plural(s.hits, 'hit')} from ${plural(s.throws, 'tomato', 'tomatoes')}, best combo ${s.best}. ${record ? 'A new high score!' : `High score: ${tossBest}.`}`);
 }
 
 function checkEnd(dt) {
@@ -144,48 +221,111 @@ function checkEnd(dt) {
   }
   if (app.mode !== 'play') return;
   const me = world.fighters[app.viewerId];
-  if (me.alive && !world.over) return;
+  // in team modes you keep watching your teammates until your whole team is out
+  if (!world.over && (me.alive || !me.place)) return;
   app.endTimer += dt;
-  if (app.endTimer > (me.alive ? RESULT_DELAY.win : RESULT_DELAY.lose)) finish();
+  if (app.endTimer > (me.place === 1 ? RESULT_DELAY.win : RESULT_DELAY.lose)) finish();
 }
 
-// ---- the frame loop: rules advance in fixed steps, drawing happens once per frame ----
-function frame(now) {
-  const dt = Math.min(0.1, (now - app.last) / 1000);
-  app.last = now;
+// ---- Food Toss: tap or click to throw ----
+canvas.addEventListener('pointerdown', (e) => {
+  if (app.mode !== 'toss') return;
+  const b = canvas.getBoundingClientRect(), p = toStage(b.width, b.height, e.clientX - b.left, e.clientY - b.top);
+  if (throwAt(app.toss, p.x, p.y)) audio.play('throw');
+});
+
+function updateToss(dt) {
+  const s = app.toss, before = { hits: s.hits, score: s.score, splats: s.splats.length };
+  stepToss(s, dt);
+  if (s.hits > before.hits) audio.play('hit');
+  else if (s.score < before.score) audio.play('bad');
+  else if (s.splats.length > before.splats) audio.play('break');
+  if (s.over && app.mode === 'toss') finishToss();
+}
+
+function drawTossFrame() {
+  const c = canvas.getContext('2d');
+  c.setTransform(app.ratio, 0, 0, app.ratio, 0, 0);
+  drawToss(c, app.toss, canvas.width / app.ratio, canvas.height / app.ratio, app.time, app.toss.animal);
+}
+
+// ---- the battle: rules advance in fixed steps, drawing happens once per frame ----
+function updateBattle(dt) {
   const { world } = app;
+  app.acc += dt;
+  let steps = 0;
+  while (app.acc >= TICK && steps < MAX_STEPS) {
+    const me = world.fighters[app.viewerId];
+    let inputs = {};
+    if (app.mode === 'play' && me?.alive) {
+      const it = controls.read(app.cam, me, TICK);
+      // third and first person: aim where you look, helped onto a rival near the middle
+      if (app.cam.view !== 'top') {
+        const helped = aimAlong(world, me, controls.look.yaw, app.cam.view, it);
+        app.cam.assist = helped?.id ?? -1;
+        if (it.ping && helped && !me.air && !controls.pingedMap) [it.pingX, it.pingY] = [helped.x, helped.y]; // ping the rival you're aiming at
+      }
+      inputs = { [app.viewerId]: it };
+    }
+    stepWorld(world, inputs);
+    app.acc -= TICK;
+    steps++;
+  }
+  if (steps === MAX_STEPS) app.acc = 0;
+  handleEvents(app.fx, world, drainEvents(world), { viewerId: app.viewerId, cam: app.cam, audio });
+  updateFx(app.fx, dt);
+  checkEnd(dt);
+}
+
+function drawBattle(dt) {
+  const target = cameraTarget(app.world, app.viewerId), me = app.world.fighters[app.viewerId], pov = app.cam.view !== 'top';
+  updateCamera(app.cam, target, dt);
+  if (pov && target === me && me.alive) [app.cam.yaw, app.cam.pitch] = [controls.look.yaw, controls.look.pitch];
+  else if (pov) app.cam.yaw += angleDiff(target.angle, app.cam.yaw) * Math.min(1, dt * 3); // watching someone else: turn with them
+  document.body.classList.toggle('mouse-captured', controls.mouseCaptured || app.mode !== 'play');
+  renderer?.render(app.world, app.fx, app.cam, app.viewerId, target, app.time);
+  if (app.viewerId >= 0) hud.update(app.world, app.viewerId, app.fx, pov && me?.alive ? controls.look.yaw : null);
+}
+
+/** The menu's turning 3D previews; "Random" flips through the choices. */
+function drawPreviews() {
+  if (!preview) return;
+  const pool = animalsIn(settings.roleFilter);
+  const animal = settings.animal === RANDOM ? pool[Math.floor(app.time / PREVIEW_CYCLE.animal) % pool.length] : settings.animal;
+  const theme = settings.theme === 'random' ? THEME_IDS[Math.floor(app.time / PREVIEW_CYCLE.map) % THEME_IDS.length] : settings.theme;
+  preview.drawAnimal(byId('animalPreview'), ANIMALS[animal], app.time);
+  preview.drawMap(byId('mapPreview'), theme, app.time);
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - app.last) / 1000)); // the first frame can be stamped before the page clock started
+  app.last = now;
   if (app.mode !== 'paused') {
     app.time += dt;
-    app.acc += dt;
-    let steps = 0;
-    while (app.acc >= TICK && steps < MAX_STEPS) {
-      const me = world.fighters[app.viewerId];
-      const inputs = app.mode === 'play' && me?.alive ? { [app.viewerId]: controls.read(app.cam, me) } : {};
-      stepWorld(world, inputs);
-      app.acc -= TICK;
-      steps++;
-    }
-    if (steps === MAX_STEPS) app.acc = 0;
-    handleEvents(app.fx, world, drainEvents(world), { viewerId: app.viewerId, cam: app.cam, audio });
-    updateFx(app.fx, dt);
-    checkEnd(dt);
+    if (app.activity === 'toss') updateToss(dt);
+    else updateBattle(dt);
   }
-  const target = cameraTarget(world, app.viewerId);
-  updateCamera(app.cam, target, dt);
-  renderer.render(world, app.fx, app.cam, app.viewerId, target, app.time);
-  if (app.viewerId >= 0) hud.update(world, app.viewerId, app.fx);
+  if (app.activity === 'toss') drawTossFrame();
+  else drawBattle(dt);
+  if (app.mode === 'menu') drawPreviews();
   requestAnimationFrame(frame);
 }
 
 // ---- menu and buttons ----
 function showRecord() {
-  byId('record').textContent = wins ? `You've won ${plural(wins, 'match')}.` : 'Tip: double-tap an animal to jump straight in.';
+  const parts = [wins ? `You've won ${plural(wins, 'match')}.` : 'Tip: double-tap an animal to jump straight in.'];
+  if (tossBest) parts.push(`Food Toss high score: ${tossBest}.`);
+  byId('record').textContent = parts.join(' ');
 }
 function updateMuteLabel(muted) {
   byId('muteBtn').textContent = muted ? 'Sound: off' : 'Sound: on';
 }
 
-buildRoster(byId('roster'), byId('skillInfo'), settings.animal, { onPick: (i) => (settings.animal = i), onStart: startMatch });
+buildRoster(byId('roleTabs'), byId('roster'), byId('skillInfo'), { selected: settings.animal, filter: settings.roleFilter }, {
+  onPick: (pick) => (settings.animal = pick),
+  onFilter: (id) => (settings.roleFilter = id),
+  onStart: startMatch,
+});
 const describeMap = (id) => {
   const t = THEMES[id];
   byId('mapInfo').textContent = t ? `${t.name}, ${t.place}: ${t.blurb}` : 'A different Philippine scenic spot every match.';
@@ -195,9 +335,18 @@ buildChoice(byId('mapChoice'), [{ id: 'random', label: 'Random' }, ...THEME_IDS.
   describeMap(id);
 });
 describeMap(settings.theme);
+const describe = (id, text) => (byId(id).textContent = text);
+buildChoice(byId('modeChoice'), Object.entries(MODES).map(([id, m]) => ({ id, label: m.label })), settings.mode, (id) => {
+  settings.mode = id;
+  describe('modeInfo', MODE_INFO[id]);
+});
+describe('modeInfo', MODE_INFO[settings.mode]);
+buildChoice(byId('viewChoice'), VIEW_CHOICES, settings.view, (id) => {
+  settings.view = id;
+  describe('viewInfo', VIEW_CHOICES.find((v) => v.id === id).info);
+});
+describe('viewInfo', VIEW_CHOICES.find((v) => v.id === settings.view).info);
 buildChoice(byId('levelChoice'), Object.entries(DIFFICULTY).map(([id, d]) => ({ id, label: d.label })), settings.difficulty, (id) => (settings.difficulty = id));
-showViewChoice();
-if (settings.view === '3d') setView('3d');
 buildRoles(byId('roles'));
 buildEncyclopedia(byId('encyclopedia'));
 buildPantry(byId('pantry'));
@@ -205,7 +354,8 @@ buildArmorGuide(byId('armorGuide'));
 buildBoxes(byId('boxes'));
 
 byId('playBtn').addEventListener('click', startMatch);
-byId('againBtn').addEventListener('click', startMatch);
+byId('tossBtn').addEventListener('click', startToss);
+byId('againBtn').addEventListener('click', () => (app.activity === 'toss' ? startToss() : startMatch()));
 byId('menuBtn').addEventListener('click', toMenu);
 byId('resumeBtn').addEventListener('click', togglePause);
 byId('quitBtn').addEventListener('click', toMenu);
@@ -213,10 +363,11 @@ byId('pauseBtn').addEventListener('click', togglePause);
 byId('muteBtn').addEventListener('click', () => updateMuteLabel(audio.toggleMute()));
 addEventListener('blur', () => {
   controls.reset();
-  if (app.mode === 'play') setMode('paused');
+  if (app.mode === 'play' || app.mode === 'toss') togglePause();
 });
-document.addEventListener('visibilitychange', () => document.hidden && app.mode === 'play' && setMode('paused'));
+document.addEventListener('visibilitychange', () => document.hidden && (app.mode === 'play' || app.mode === 'toss') && togglePause());
 
 updateMuteLabel(audio.muted);
 toMenu();
+start3d();
 requestAnimationFrame(frame);
