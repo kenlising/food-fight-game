@@ -10,7 +10,13 @@ const FEED_LIFE = 5, FLOAT_LIFE = 1.1;
 
 export const createFx = (lowPower = false) => ({
   particles: [], decals: [], floats: [], feed: [], lines: [], rings: [], hurt: 0, lowPower,
+  hitMark: 0, hitKind: 'hit', // a quick mark on the crosshair when your throw lands ('hit', 'down' or 'ko')
 });
+const HIT_MARK = { hit: 0.16, down: 0.4, ko: 0.5 };
+const markHit = (fx, kind) => {
+  fx.hitMark = HIT_MARK[kind];
+  fx.hitKind = kind;
+};
 
 function burst(fx, x, y, color, count, speed = 180, size = 4) {
   if (fx.lowPower) count = Math.ceil(count / 2);
@@ -66,6 +72,8 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
           cam.shake = Math.min(12, cam.shake + e.amount * 0.4);
         }
         if (e.by >= 0) play('hit', e);
+        // a plain hit never hides a bigger mark (knocked down, splatted) that's still showing
+        if (e.by === viewerId && e.id !== viewerId && (fx.hitKind === 'hit' || fx.hitMark <= 0)) markHit(fx, 'hit');
         break;
       case 'boom':
         decal(fx, e.x, e.y, 70, FOODS[e.food].color);
@@ -76,6 +84,7 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
         break;
       case 'ko': {
         const f = world.fighters[e.id];
+        if (e.by === viewerId && e.id !== viewerId) markHit(fx, 'ko');
         burst(fx, e.x, e.y, f.animal.body, 24, 260, 7);
         decal(fx, e.x, e.y, 46, '#7a2a20');
         play('ko', e);
@@ -90,6 +99,13 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
       case 'dash': burst(fx, e.x, e.y + 14, 'rgba(255,255,255,.85)', 8, 120, 6); play('dash', e); break;
       case 'skill': ring(fx, e.x, e.y, 90, '#fff'); play('skill', e); break;
       case 'ult': ring(fx, e.x, e.y, 160, '#a46be8'); burst(fx, e.x, e.y, '#c9a8f0', 20, 220, 6); play('secret', e); break;
+      case 'jump': play('dash', e); break;
+      case 'touchdown': ring(fx, e.x, e.y, 60, '#ffffff'); burst(fx, e.x, e.y, '#c8a070', 10, 160, 5); if (e.id === viewerId) audio.play('swing'); break;
+      case 'down': burst(fx, e.x, e.y, '#ff5a3a', 14, 180, 5); play('ko', e); if (e.by === viewerId) markHit(fx, 'down'); break;
+      case 'revived': ring(fx, e.x, e.y, 70, '#7be05a'); burst(fx, e.x, e.y, '#7be05a', 14, 140, 5); play('heal', e); break;
+      case 'airdropIncoming': audio.play('secret'); break;
+      case 'airdropLanded': ring(fx, e.x, e.y, 120, '#ffd23a'); burst(fx, e.x, e.y, '#ffd23a', 24, 260, 6); play('boom', e); break;
+      case 'ping': if (world.fighters[viewerId]?.team === e.team) audio.play('pickup'); break;
       case 'land': ring(fx, e.x, e.y, 80, '#ffd23a'); burst(fx, e.x, e.y, '#c8a070', 12, 200, 5); break;
       case 'tongue': fx.lines.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, life: 0.2 }); break;
       case 'secret': burst(fx, e.x, e.y, '#ffe680', 16, 140, 4); if (e.id === viewerId) audio.play('secret'); break;
@@ -116,4 +132,5 @@ export function updateFx(fx, dt) {
   for (const list of [fx.floats, fx.feed, fx.lines, fx.rings]) for (const item of list) item.life -= dt;
   for (const list of [fx.particles, fx.floats, fx.feed, fx.lines, fx.rings]) removeWhere(list, (item) => item.life <= 0);
   fx.hurt = Math.max(0, fx.hurt - dt * 1.5);
+  fx.hitMark = Math.max(0, fx.hitMark - dt);
 }
