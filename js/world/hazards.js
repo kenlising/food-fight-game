@@ -3,7 +3,7 @@
 // The animal who made a hazard is never caught by it.
 import { emit } from '../core/events.js';
 import { distXY, removeWhere, unit } from '../shared/math.js';
-import { knock } from '../fighters/fighter.js';
+import { isFoe, knock } from '../fighters/fighter.js';
 import { applyStatus } from '../fighters/status.js';
 
 export const HAZARDS = {
@@ -38,7 +38,7 @@ export function updateHazards(world, dt) {
     h.life -= dt;
     const def = HAZARDS[h.kind];
     for (const f of world.fighters) {
-      if (h.life <= 0 || !f.alive || f.id === h.owner || f.motion?.kind === 'leap' || distXY(f.x, f.y, h.x, h.y) >= h.r + (def.slip ? f.r : 0)) continue;
+      if (h.life <= 0 || !f.alive || f.air || !isFoe(world.fighters[h.owner], f) || f.motion?.kind === 'leap' || distXY(f.x, f.y, h.x, h.y) >= h.r + (def.slip ? f.r : 0)) continue;
       if (def.slip) slip(world, h, f);
       else for (const [name, time] of def.statuses) applyStatus(f, name, time);
     }
