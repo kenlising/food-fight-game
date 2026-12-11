@@ -117,7 +117,7 @@ button:focus-visible, summary:focus-visible { outline: 4px solid #4fc3ff; outlin
 body.touch .act kbd, body.touch .slot kbd { display: none; }
 
 .prompt, .warn, .rotate { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font: 18px var(--display); text-align: center; text-shadow: 0 2px 0 var(--ink), 0 0 6px var(--ink); white-space: nowrap; }
-.prompt { bottom: calc(var(--pad-b) + 92px); }
+.prompt { bottom: calc(var(--pad-b) + 92px); white-space: normal; width: max-content; max-width: min(92vw, 640px); }
 .warn { top: 22%; color: #ffb08f; font-size: clamp(16px, 4vmin, 24px); white-space: normal; width: 90%; }
 .rotate { display: none; top: 40%; font-size: 15px; background: rgba(42,26,20,.75); padding: 8px 14px; border-radius: 12px; }
 @media (orientation: portrait) and (pointer: coarse) {
@@ -182,7 +182,7 @@ h3 { margin: 0 0 6px; font-size: 17px; }
 .pick[aria-pressed="true"] { background: var(--mustard); transform: translateY(-3px); }
 .skill-info { margin: 10px 0 14px; padding: 10px 12px; border-radius: 12px; background: #fff; border: 2px dashed rgba(42,26,20,.35); color: var(--ink) !important; }
 
-.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .segs { display: flex; flex-wrap: wrap; gap: 6px; }
 .seg { min-height: 44px; padding: 6px 12px; border-radius: 10px; border: 3px solid var(--ink); background: #fff; font-weight: 800; font-size: 14px; }
 .seg[aria-pressed="true"] { background: var(--ink); color: #fff; }
@@ -227,7 +227,7 @@ kbd { font: 800 13px ui-monospace, monospace; background: #fff; border: 2px soli
 @media (max-width: 600px) and (orientation: portrait) {
   .hud-bc { left: var(--pad-l); transform: none; flex-direction: column; align-items: flex-start; gap: 5px; }
   .slot { width: min(150px, 38vw); }
-  .prompt { bottom: auto; top: 30%; }
+  .prompt { bottom: auto; top: 40%; font-size: 16px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .hud-tl { width: min(240px, 34vw); }
@@ -239,3 +239,48 @@ kbd { font: 800 13px ui-monospace, monospace; background: #fff; border: 2px soli
 }
 
 .credit { margin: 6px 0 0; font-size: 12px; opacity: 0.75; text-align: center; }
+
+/* menu: role tabs, Random card, turning 3D previews */
+.role-tabs { margin: 0 0 8px; }
+.pick.random { grid-column: 1 / -1; grid-template-columns: auto auto; align-items: center; justify-content: center; gap: 4px 10px; min-height: 0; }
+.pick.random canvas { width: 40px; height: 40px; grid-row: span 2; }
+.picked { display: flex; gap: 12px; align-items: stretch; margin: 10px 0 14px; }
+.picked .skill-info { flex: 1; margin: 0; }
+.preview { flex: none; width: 150px; height: 150px; border: 3px solid var(--ink); border-radius: 14px; background: #fff7e6; }
+.map-pick { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.map-pick .preview { width: 110px; height: 110px; }
+.map-pick .map-info { margin: 0; font-size: 13px; }
+.no-3d #playBtn { opacity: .55; }
+@media (max-width: 640px) {
+  .picked { flex-direction: column; align-items: center; }
+  .preview { width: 130px; height: 130px; }
+  .map-pick .preview { width: 90px; height: 90px; }
+}
+
+/* third and first person: Throw button on touch screens, mouse hint on desktop */
+.act.fire { display: none; grid-area: fire; width: calc(var(--btn) * 1.5); height: calc(var(--btn) * 1.5); border-radius: 50%; background: #ff7a5a; color: #fff; font-size: 17px; touch-action: none; }
+body.pov.touch .act.fire { display: block; }
+body.pov.touch .hud-br { grid-template-columns: auto auto auto auto; grid-template-areas: "grab grab grab grab" ". . eat skill" "fire ult dash skill"; }
+.look-hint { display: none; position: absolute; top: 34%; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(42,26,20,.75); font: 16px var(--display); white-space: nowrap; }
+body.pov:not(.touch):not(.mouse-captured) .look-hint { display: block; }
+.act.ping { grid-area: ping; font-size: 13px; padding: 4px 8px; background: #bfe3ff; }
+.hud-br { grid-template-areas: "grab grab grab" "ping eat skill" "ult dash skill"; }
+body.pov.touch .hud-br { grid-template-areas: "grab grab grab grab" ". ping eat skill" "fire ult dash skill"; }
+
+/* the squad panel (team modes) */
+.squad { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; width: clamp(120px, 22vmin, 170px); }
+.squad li { display: grid; gap: 1px; font: 12px/1 var(--display); text-shadow: 0 1px 2px var(--ink); }
+.squad i { display: block; height: 5px; border-radius: 3px; background: rgba(42,26,20,.6); overflow: hidden; }
+.squad i::before { content: ""; display: block; height: 100%; width: var(--hp, 100%); background: #4aa8ff; }
+.squad li.down b { color: #ff8a7a; }
+.squad li.down i::before { background: #ff5a3a; }
+.squad li.out { opacity: .45; text-decoration: line-through; }
+.squad li.lead b::before { content: "★ "; color: var(--mustard); }
+.squad li.solo b::after { content: " (solo)"; opacity: .75; }
+.squad-ctl { display: flex; gap: 6px; margin-top: 5px; }
+.squad-ctl .act { pointer-events: auto; min-height: 34px; font-size: 12px; padding: 3px 8px; border-radius: 10px; }
+#minimap { pointer-events: auto; cursor: crosshair; touch-action: none; }
+@media (orientation: portrait) {
+  body.pov.touch .hud-br { grid-template-columns: auto auto auto; grid-template-areas: "grab grab grab" "fire ping eat" "ult dash skill"; }
+  body.pov.touch .act.fire { width: calc(var(--btn) * 1.2); height: calc(var(--btn) * 1.2); }
+}
