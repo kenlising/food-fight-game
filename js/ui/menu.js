@@ -2,7 +2,7 @@
 // Builds the main menu: animal picker, option buttons, the animal encyclopedia, and
 // the role, food, armor and lunchbox guides. Everything is made with el(), so text is never treated as HTML.
 import { el } from '../shared/dom.js';
-import { iconCanvas } from '../shared/canvas.js';
+import { iconCanvas, roundRect } from '../shared/canvas.js';
 import { ANIMALS } from '../fighters/animals.js';
 import { SKILLS, ULTS } from '../fighters/skills.js';
 import { ENCYCLOPEDIA } from '../fighters/encyclopedia.js';
@@ -19,30 +19,86 @@ const roleBadge = (id) => el('span', { class: `role role-${id}`, text: ROLES[id]
 
 const markPressed = (buttons, active) => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === active)));
 
-export function buildRoster(container, detail, selected, { onPick, onStart }) {
-  const describe = (i) => {
-    const a = ANIMALS[i], s = SKILLS[a.skill], u = ULTS[a.ult], info = ENCYCLOPEDIA[a.id];
+export const RANDOM = 'random';
+export const ROLE_TABS = ['all', 'assault', 'scout', 'tank', 'support'];
+
+/** The animals a role tab shows ('all' shows every one), as indexes into ANIMALS. */
+export const animalsIn = (filter) => ANIMALS.map((a, i) => i).filter((i) => filter === 'all' || ANIMALS[i].role === filter);
+
+/** The random card's picture: a die. */
+const drawDie = (c, s) => {
+  c.fillStyle = '#fff';
+  c.strokeStyle = '#2a1a14';
+  c.lineWidth = 3;
+  roundRect(c, s * 0.22, s * 0.22, s * 0.56, s * 0.56, s * 0.12);
+  c.fill();
+  c.stroke();
+  c.fillStyle = '#d8322a';
+  for (const [x, y] of [[0.36, 0.36], [0.5, 0.5], [0.64, 0.64], [0.64, 0.36], [0.36, 0.64]]) {
+    c.beginPath();
+    c.arc(s * x, s * y, s * 0.05, 0, Math.PI * 2);
+    c.fill();
+  }
+};
+
+/**
+ * The animal picker: role tabs (All, Assault, Scout, Tank, Support), the animals in that role,
+ * and a Random card that picks a surprise animal from the tab each match.
+ * selected is an animal index or RANDOM; filter is a ROLE_TABS id.
+ */
+export function buildRoster(tabs, container, detail, { selected, filter }, { onPick, onFilter, onStart }) {
+  const describe = (pick) => {
+    if (pick === RANDOM) {
+      const role = filter === 'all' ? 'animal' : ROLES[filter].name;
+      detail.replaceChildren(
+        el('span', { class: 'info-title' }, [el('b', { text: `Random ${role.toLowerCase()}` })]),
+        el('span', { class: 'info-line', text: `A surprise ${role.toLowerCase()} every match, picked when the fight starts. Switch the tab above to pick from one role.` }),
+      );
+      return;
+    }
+    const a = ANIMALS[pick], sk = SKILLS[a.skill], u = ULTS[a.ult], info = ENCYCLOPEDIA[a.id];
     detail.replaceChildren(
       el('span', { class: 'info-title' }, [el('b', { text: info.title }), ` (${info.local}) `, roleBadge(a.role)]),
-      el('span', { class: 'info-line' }, [el('b', { text: `Skill: ${s.name}. ` }), s.desc]),
+      el('span', { class: 'info-line' }, [el('b', { text: `Skill: ${sk.name}. ` }), sk.desc]),
       el('span', { class: 'info-line' }, [el('b', { text: `Ultimate: ${u.name}. ` }), u.desc]),
       el('span', { class: 'info-line' }, [el('b', { text: `${ROLES[a.role].name}: ` }), ROLES[a.role].desc]),
       el('span', { class: 'info-line fact' }, [el('b', { text: 'Did you know? ' }), info.facts[0]]),
     );
   };
-  const buttons = ANIMALS.map((a, i) => el('button', {
-    type: 'button', class: 'pick',
-    onclick: () => { markPressed(buttons, i); describe(i); onPick(i); },
-    ondblclick: onStart,
-  }, [
-    iconCanvas(60, (c, s) => drawAnimal(c, a, s / 2, s * 0.56, s * 0.3, Math.PI / 2)),
-    el('b', { text: a.name }),
-    roleBadge(a.role),
-    el('small', { text: SKILLS[a.skill].name }),
-    el('span', { class: 'st', text: `${a.hp} HP · speed ${a.speed}` }),
-  ]));
-  container.replaceChildren(...buttons);
-  markPressed(buttons, selected);
+  const show = () => {
+    const ids = animalsIn(filter);
+    const buttons = ids.map((i) => {
+      const a = ANIMALS[i];
+      return el('button', { type: 'button', class: 'pick', onclick: () => choose(i), ondblclick: onStart }, [
+        iconCanvas(60, (c, sz) => drawAnimal(c, a, sz / 2, sz * 0.56, sz * 0.3, Math.PI / 2)),
+        el('b', { text: a.name }),
+        roleBadge(a.role),
+        el('small', { text: SKILLS[a.skill].name }),
+        el('span', { class: 'st', text: `${a.hp} HP · speed ${a.speed}` }),
+      ]);
+    });
+    const label = filter === 'all' ? 'Random animal' : `Random ${ROLES[filter].name.toLowerCase()}`;
+    const random = el('button', { type: 'button', class: 'pick random', onclick: () => choose(RANDOM), ondblclick: onStart }, [
+      iconCanvas(40, drawDie), el('b', { text: label }), el('small', { text: 'A surprise every match' }),
+    ]);
+    const all = [...buttons, random], keys = [...ids, RANDOM];
+    container.replaceChildren(...all);
+    all.forEach((b, k) => b.setAttribute('aria-pressed', String(keys[k] === selected)));
+  };
+  const choose = (pick) => {
+    selected = pick;
+    show();
+    describe(pick);
+    onPick(pick);
+  };
+  buildChoice(tabs, ROLE_TABS.map((id) => ({ id, label: id === 'all' ? 'All' : ROLES[id].name })), filter, (id) => {
+    filter = id;
+    onFilter(id);
+    if (selected !== RANDOM && !animalsIn(id).includes(selected)) return choose(animalsIn(id)[0]); // the old pick isn't in this role
+    show();
+    describe(selected);
+  });
+  show();
   describe(selected);
 }
 
