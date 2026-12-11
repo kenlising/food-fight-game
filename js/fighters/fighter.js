@@ -1,6 +1,6 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // One animal on the field: creation, timers, movement and dashing.
-import { FIGHTER, ULT } from '../core/config.js';
+import { FIGHTER, ULT, REVIVE } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { unit } from '../shared/math.js';
 import { START_FOOD } from '../items/foods.js';
@@ -10,9 +10,10 @@ import { pushOutOfSolids } from '../world/map.js';
 import { hasStatus, statMul } from './status.js';
 import { roleMul } from './roles.js';
 
-export function createFighter(id, animal, x, y, { human = false, brain = null, name = '' } = {}) {
+/** team: fighters on the same team can't hurt each other (in a solo match everyone is their own team). */
+export function createFighter(id, animal, x, y, { human = false, brain = null, name = '', team = id } = {}) {
   return {
-    id, animal, x, y, human, brain, name,
+    id, animal, x, y, human, brain, name, team, lastHitBy: -1, lastHitAt: -99,
     r: FIGHTER.radius, hp: animal.hp, maxHp: animal.hp,
     vx: 0, vy: 0, kx: 0, ky: 0, angle: 0, aimDist: 300, moving: false,
     slots: [createWeapon(START_FOOD), null], active: 0, armor: emptyArmor(),
@@ -20,8 +21,12 @@ export function createFighter(id, animal, x, y, { human = false, brain = null, n
     motion: null, eating: null, status: {},
     flash: 0, swing: 0, reveal: 0, stormTimer: 0, burnTimer: 0, burrowCooldown: 0,
     alive: true, hidden: false, kills: 0, place: 0,
+    air: null, downed: null, reviving: -1, solo: false, // riding or gliding in; knocked down; reviving a teammate (their id); split off from the team
   };
 }
+
+/** Is b someone a can hurt? (Not yourself, not a teammate.) */
+export const isFoe = (a, b) => Boolean(a && b) && a !== b && a.team !== b.team;
 
 export function tickTimers(f, dt) {
   for (const key of ['cooldown', 'dashCooldown', 'dashTime', 'skillCooldown', 'flash', 'swing', 'reveal', 'burrowCooldown']) f[key] -= dt;
@@ -53,7 +58,7 @@ export function startDash(world, f, mx, my) {
 }
 
 export const moveSpeed = (f) =>
-  f.animal.speed * FIGHTER.speedScale * roleMul(f, 'moveSpeed') * statMul(f, 'speed') * armorMul(f, 'speed') * (f.dashTime > 0 ? FIGHTER.dashBoost : 1) * (f.eating ? FIGHTER.eatSlow : 1);
+  f.animal.speed * FIGHTER.speedScale * roleMul(f, 'moveSpeed') * statMul(f, 'speed') * armorMul(f, 'speed') * (f.dashTime > 0 ? FIGHTER.dashBoost : 1) * (f.eating ? FIGHTER.eatSlow : 1) * (f.downed ? REVIVE.crawl : 1);
 
 /** Moves one step and returns how far it went versus how far it tried to go. */
 export function moveFighter(world, f, mx, my, dt) {
@@ -76,7 +81,7 @@ export function separateFighters(fighters) {
   for (let i = 0; i < fighters.length; i++) {
     for (let j = i + 1; j < fighters.length; j++) {
       const a = fighters[i], b = fighters[j];
-      if (!a.alive || !b.alive || a.motion?.kind === 'leap' || b.motion?.kind === 'leap') continue;
+      if (!a.alive || !b.alive || a.air || b.air || a.motion?.kind === 'leap' || b.motion?.kind === 'leap') continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
       if (d >= min || d === 0) continue;
       const push = (min - d) / 2;
