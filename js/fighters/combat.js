@@ -10,9 +10,10 @@ import { addWeaponLoot, addArmorLoot } from '../items/loot.js';
 import { absorbWithArmor, armorPieces, emptyArmor } from '../items/armor.js';
 import { isOutside, stormDps } from '../world/ring.js';
 import { addHazard } from '../world/hazards.js';
-import { isBusy, knock, chargeUlt } from './fighter.js';
+import { isBusy, isFoe, knock, chargeUlt } from './fighter.js';
 import { applyStatus, statMul, absorbWithShield } from './status.js';
 import { roleMul } from './roles.js';
+import { isUp, knockDown, shouldGoDown } from './revive.js';
 
 const BOOMERANG_MAX_TRIP = 3.5; // gives up returning after this many ranges of travel
 const BURN_TICK = 0.5; // burning hurts this often
@@ -56,7 +57,7 @@ function swing(world, f, type, food, power) {
   f.swing = FIGHTER.swingTime;
   emit(world, 'swing', { id: f.id, x: f.x, y: f.y, angle: f.angle, range: food.range, food: type });
   for (const t of world.fighters) {
-    if (t === f || !canBeHit(t)) continue;
+    if (!isFoe(f, t) || !canBeHit(t)) continue;
     const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
     if (d > food.range + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > food.arc) continue;
     hurt(world, t, food.damage * power, f, food.name);
@@ -89,11 +90,19 @@ function onHit(t, food, src) {
   applyStatus(t, name, time, value, src ? src.id : -1);
 }
 
-const canBeHit = (t) => t.alive && t.motion?.kind !== 'leap';
+const canBeHit = (t) => t.alive && !t.air && t.motion?.kind !== 'leap';
 
 /** pierce skips armor (the ants bite through it). */
 export function hurt(world, t, amount, src, cause, pierce = false) {
-  if (!t.alive) return;
+  if (!t.alive || (src && src !== t && !isFoe(src, t))) return; // no hurting teammates
+  if (src && src !== t) [t.lastHitBy, t.lastHitAt] = [src.id, world.time];
+  if (t.downed) { // a downed animal has only its bleed-out pool left, and armor doesn't help
+    t.downed.hp -= amount;
+    t.flash = FIGHTER.flashTime;
+    emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount, by: src ? src.id : -1 });
+    if (t.downed.hp <= 0) knockOut(world, t, src, cause);
+    return;
+  }
   const armored = pierce ? amount : absorbWithArmor(world, t, amount), dmg = absorbWithShield(t, armored);
   if (dmg < armored) emit(world, 'block', { id: t.id, x: t.x, y: t.y });
   if (dmg <= 0) return;
@@ -102,11 +111,17 @@ export function hurt(world, t, amount, src, cause, pierce = false) {
   if (src && src !== t) chargeUlt(src, dmg * ULT.perDamageDealt);
   t.flash = FIGHTER.flashTime;
   emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount: dmg, by: src ? src.id : -1 });
-  if (t.hp <= 0) knockOut(world, t, src, cause);
+  if (t.hp <= 0) {
+    if (shouldGoDown(world, t)) knockDown(world, t, src, cause);
+    else knockOut(world, t, src, cause);
+  }
 }
 
-function knockOut(world, t, src, cause) {
+export function knockOut(world, t, src, cause) {
+  if (!t.alive) return;
   t.alive = false;
+  t.downed = null;
+  t.reviving = -1;
   t.hp = 0;
   t.koBy = src ? src.id : -1;
   t.koCause = cause || '';
@@ -115,22 +130,31 @@ function knockOut(world, t, src, cause) {
   armorPieces(t).forEach((p, i) => addArmorLoot(world, p, t.x + (i - 1) * 30, t.y + 26));
   t.armor = emptyArmor();
   world.aliveCount--;
-  t.place = world.aliveCount + 1;
   if (src) src.kills++;
+  // A team is out when its last animal falls; everyone on it shares the team's place.
+  if (!world.fighters.some((m) => m.alive && m.team === t.team)) {
+    world.teamsAlive--;
+    for (const m of world.fighters) if (m.team === t.team) m.place = world.teamsAlive + 1;
+  }
   emit(world, 'ko', { id: t.id, x: t.x, y: t.y, by: t.koBy, cause: t.koCause });
-  if (world.aliveCount <= 1) {
+  // nobody left standing on the team: everyone still down on it is out too
+  if (!world.fighters.some((m) => m.team === t.team && isUp(m))) {
+    for (const m of world.fighters) if (m.alive && m.downed && m.team === t.team) knockOut(world, m, fighterById(world, m.downed.by), m.downed.cause);
+  }
+  if (world.teamsAlive <= 1 && !world.over) {
     const winner = world.fighters.find((f) => f.alive);
     world.over = true;
     world.winner = winner ? winner.id : -1;
-    if (winner) winner.place = 1;
-    emit(world, 'win', { id: world.winner });
+    world.winnerTeam = winner ? winner.team : -1;
+    if (winner) for (const m of world.fighters) if (m.team === winner.team) m.place = 1;
+    emit(world, 'win', { id: world.winner, team: world.winnerTeam });
   }
 }
 
 /** Area damage with falloff (explosions, belly slams, pounces). */
 export function blast(world, src, x, y, radius, damage, force, cause, extra) {
   for (const t of world.fighters) {
-    if (t === src || !canBeHit(t)) continue;
+    if (t === src || (src && !isFoe(src, t)) || !canBeHit(t)) continue;
     const d = distXY(t.x, t.y, x, y), reach = radius + t.r;
     if (d >= reach) continue;
     hurt(world, t, damage * (1 - (0.5 * d) / reach), src, cause);
@@ -152,7 +176,7 @@ const hitsSolid = (world, s) =>
   world.walls.some((w) => !w.fake && circleHitsRect(w, s.x, s.y, s.r));
 
 const touching = (world, s, skip = []) =>
-  world.fighters.find((t) => t.id !== s.owner && canBeHit(t) && !skip.includes(t.id) && distXY(t.x, t.y, s.x, s.y) < t.r + s.r);
+  world.fighters.find((t) => isFoe(world.fighters[s.owner], t) && canBeHit(t) && !skip.includes(t.id) && distXY(t.x, t.y, s.x, s.y) < t.r + s.r);
 
 function explode(world, s) {
   const food = FOODS[s.food];
