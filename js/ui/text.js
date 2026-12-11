@@ -7,7 +7,7 @@ import { SKILLS, ULTS } from '../fighters/skills.js';
 import { STATUSES } from '../fighters/status.js';
 import { ARMOR } from '../items/armor.js';
 
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 export function nameOf(world, id, viewerId) {
   const f = world.fighters[id];
@@ -22,6 +22,18 @@ export function feedLine(world, e, viewerId) {
     if (e.by < 0) return `${victim} got carried off by ants`;
     return `${nameOf(world, e.by, viewerId)} splatted ${victim}${e.cause ? ` with ${e.cause.toLowerCase()}` : ''}`;
   }
+  if (e.type === 'down') {
+    const victim = nameOf(world, e.id, viewerId);
+    return e.by < 0 ? `${victim} went down to the ants` : `${nameOf(world, e.by, viewerId)} knocked down ${victim}`;
+  }
+  if (e.type === 'revived') return `${nameOf(world, e.by, viewerId)} got ${nameOf(world, e.id, viewerId) === 'You' ? 'you' : nameOf(world, e.id, viewerId)} back up`;
+  if (e.type === 'airdropIncoming') return 'Air delivery incoming! Best food inside (see the map)';
+  if (e.type === 'ping' && e.kind === 'enemy' && e.id !== viewerId && world.fighters[viewerId]?.team === e.team) return `${nameOf(world, e.id, viewerId)}: rival spotted!`;
+  // squad news, for your own team only
+  const mine = world.fighters[viewerId]?.team === e.team;
+  if (e.type === 'lead' && mine) return e.id === viewerId ? 'You lead the squad now' : `${nameOf(world, e.id, viewerId)} leads the squad`;
+  if (e.type === 'solo' && mine) return `${nameOf(world, e.id, viewerId)} ${e.solo ? 'went solo' : 'rejoined the squad'}`;
+  if (e.type === 'landingSpot' && mine) return `${nameOf(world, e.id, viewerId)} picked the landing spot`;
   if (e.type === 'chefArrive') return 'The chef is in! Bring food to upgrade armor';
   if (e.type === 'chefLeave') return 'The chef packed up';
   if (e.type === 'secret' && e.id === viewerId) return e.what === 'burrow' ? 'You found a secret burrow!' : 'You found a secret passage!';
@@ -33,6 +45,8 @@ export function floatLabel(e, viewerId) {
   switch (e.type) {
     case 'power': return boxById(e.box)?.label ?? null;
     case 'healed': return `+${Math.round(e.amount)}`;
+    case 'down': return 'Knocked down!';
+    case 'revived': return 'Back up!';
     case 'block': return 'Blocked!';
     case 'drink': return `${STATUSES[e.status]?.label ?? 'Gulp'}!`;
     case 'slip': return 'Slipped!';
@@ -49,10 +63,12 @@ export function floatLabel(e, viewerId) {
 }
 
 export function resultText(world, viewerId) {
-  const f = world.fighters[viewerId], splats = plural(f.kills, 'splat');
-  if (f.place === 1) return { title: 'Top banana!', body: `You're the last animal standing with ${splats}.` };
+  const f = world.fighters[viewerId], splats = plural(f.kills, 'splat'), solo = world.teams === world.fighters.length;
+  if (f.place === 1 && solo) return { title: 'Top banana!', body: `You're the last animal standing with ${splats}.` };
+  if (f.place === 1) return { title: 'Your team wins!', body: `${f.alive ? 'You made it to the end' : 'Your teammates finished the job'}. You got ${splats}.` };
   const by = f.koBy >= 0
     ? `${nameOf(world, f.koBy, viewerId)} got you${f.koCause ? ` with ${f.koCause.toLowerCase()}` : ''}.`
     : 'The marching ants got you.';
+  if (!solo) return { title: 'Team splatted!', body: `Your team placed #${f.place} of ${world.teams}. You got ${splats}. ${by}` };
   return { title: 'Splatted!', body: `You placed #${f.place} of ${world.fighters.length} with ${splats}. ${by}` };
 }
