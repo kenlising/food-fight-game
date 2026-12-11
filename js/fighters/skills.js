@@ -3,7 +3,7 @@
 // what the real animal can do or stands for. use() does it and returns true if it
 // happened; botWants() tells CPUs when it's a good moment. Charges and leaps are
 // "motions" that move the animal for a short time instead of normal walking.
-import { MAP_SIZE, ULT } from '../core/config.js';
+import { ULT } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { angleDiff, clamp, distXY } from '../shared/math.js';
 import { FOOD_POOL } from '../items/foods.js';
@@ -11,10 +11,10 @@ import { createWeapon, autoSelect } from '../items/inventory.js';
 import { lineOfSight, pushOutOfSolids } from '../world/map.js';
 import { addHazard, addMud } from '../world/hazards.js';
 import { hurt, blast } from './combat.js';
-import { isBusy, knock } from './fighter.js';
+import { isBusy, isFoe, knock } from './fighter.js';
 import { applyStatus, STATUSES } from './status.js';
 
-const others = (world, f) => world.fighters.filter((t) => t.alive && t !== f);
+const others = (world, f) => world.fighters.filter((t) => t.alive && !t.air && isFoe(f, t));
 
 /** Rivals within range, nearest first, optionally only inside a cone in front. */
 function rivalsNear(world, f, range, arc = Math.PI) {
@@ -31,9 +31,9 @@ function startRoll(f, opts) {
 }
 
 /** Starts a leap toward the aim point (over everything). land: blast on landing, or null. */
-function startLeap(f, range, time, land) {
+function startLeap(world, f, range, time, land) {
   const d = clamp(f.aimDist, 60, range);
-  const toX = clamp(f.x + Math.cos(f.angle) * d, f.r, MAP_SIZE - f.r), toY = clamp(f.y + Math.sin(f.angle) * d, f.r, MAP_SIZE - f.r);
+  const toX = clamp(f.x + Math.cos(f.angle) * d, f.r, world.size - f.r), toY = clamp(f.y + Math.sin(f.angle) * d, f.r, world.size - f.r);
   f.motion = { kind: 'leap', t: 0, time, fromX: f.x, fromY: f.y, toX, toY, land };
 }
 
@@ -49,7 +49,7 @@ export const SKILLS = {
     name: 'Talon dive', cooldown: 9, range: 280, time: 0.34, radius: 72, damage: 22, stun: 0.4,
     desc: 'Swoops to where you aim, over everything, and strikes talons-first.',
     use(world, f) {
-      startLeap(f, this.range, this.time, { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name });
+      startLeap(world, f, this.range, this.time, { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name });
       return true;
     },
     botWants: (world, f, t, d) => t && d > 100 && d < 270,
@@ -90,7 +90,7 @@ export const SKILLS = {
     name: 'Big leap', cooldown: 8, range: 420, time: 0.4,
     desc: 'Leaps many times its own body length, clean over walls and rivals.',
     use(world, f) {
-      startLeap(f, this.range, this.time, null);
+      startLeap(world, f, this.range, this.time, null);
       return true;
     },
     botWants: (world, f, t) => t && f.hp < f.maxHp * 0.45,
@@ -157,7 +157,7 @@ export const SKILLS = {
     name: 'Glide', cooldown: 9, range: 600, time: 0.7,
     desc: 'Spreads its skin membrane and glides far, over walls and rivals.',
     use(world, f) {
-      startLeap(f, this.range, this.time, null);
+      startLeap(world, f, this.range, this.time, null);
       return true;
     },
     botWants: (world, f, t) => t && f.hp < f.maxHp * 0.45,
@@ -288,7 +288,7 @@ export const ULTS = {
     name: 'Gliding raid', range: 650, time: 0.75, radius: 110, damage: 34, stun: 0.8,
     desc: 'A long, silent glide that ends in a crash landing: damages and dazes everyone around.',
     use(world, f) {
-      startLeap(f, this.range, this.time, { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name });
+      startLeap(world, f, this.range, this.time, { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name });
       return true;
     },
     botWants: (world, f, t, d) => t && d > 120 && d < 600,
