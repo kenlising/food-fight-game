@@ -5,6 +5,8 @@
 // round (a solid ball) or crate (a solid box). look picks how the renderers draw it:
 // palm, pine, hill, hut or ruin (leave it out for the plain shape).
 // decor is the pattern of the flat patches on the ground (woven banig mats, towels, ponds...).
+// buildings: the place's buildings and landmarks (see world/buildings.js); count is per
+// solo-sized field and grows with the map's area, so a fraction means "now and then".
 export const THEMES = {
   chocolate: {
     name: 'Chocolate Hills', place: 'Carmen, Bohol',
@@ -16,8 +18,9 @@ export const THEMES = {
     props: [
       { name: 'Chocolate hill', shape: 'round', look: 'hill', count: 14, r: [52, 76], solid: 1, base: '#9a6a3a', top: '#c08a50' },
       { name: 'Coconut palm', shape: 'tree', look: 'palm', count: 16, r: [46, 62], solid: 0.4, base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' },
-      { name: 'Nipa hut', shape: 'crate', look: 'hut', count: 7, r: [32, 34], solid: 1, base: '#c9a05a', top: '#8a6a3a' },
+      { name: 'Hay bale', shape: 'crate', look: 'hut', count: 3, r: [26, 28], solid: 1, base: '#c9a05a', top: '#8a6a3a' },
     ],
+    buildings: [{ kind: 'kubo', count: 3 }, { kind: 'store', count: 1 }, { kind: 'church', count: 0.4 }],
   },
   boracay: {
     name: 'Boracay White Beach', place: 'Malay, Aklan',
@@ -29,8 +32,9 @@ export const THEMES = {
     props: [
       { name: 'Coconut palm', shape: 'tree', look: 'palm', count: 22, r: [48, 64], solid: 0.4, base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' },
       { name: 'Coral rock', shape: 'round', count: 14, r: [24, 38], solid: 1, base: '#c8b49c', top: '#e8dccb' },
-      { name: 'Beach hut', shape: 'crate', look: 'hut', count: 9, r: [30, 32], solid: 1, base: '#d8b070', top: '#a07840' },
+      { name: 'Beach hut', shape: 'crate', look: 'hut', count: 3, r: [30, 32], solid: 1, base: '#d8b070', top: '#a07840' },
     ],
+    buildings: [{ kind: 'cottage', count: 3 }, { kind: 'store', count: 1.2 }, { kind: 'lifeguard', count: 0.8 }, { kind: 'banca', count: 2.5 }],
   },
   banaue: {
     name: 'Banaue Rice Terraces', place: 'Ifugao',
@@ -42,8 +46,9 @@ export const THEMES = {
     props: [
       { name: 'Pine tree', shape: 'tree', look: 'pine', count: 14, r: [44, 58], solid: 0.4, base: '#6b4423', top: '#2f6e3a', light: '#4c9a52' },
       { name: 'Boulder', shape: 'round', count: 14, r: [24, 40], solid: 1, base: '#8c8a84', top: '#b2b0a8' },
-      { name: 'Ifugao house', shape: 'crate', look: 'hut', count: 8, r: [30, 32], solid: 1, base: '#7a5232', top: '#a88a52' },
+      { name: 'Woodpile', shape: 'crate', look: 'hut', count: 3, r: [26, 28], solid: 1, base: '#7a5232', top: '#a88a52' },
     ],
+    buildings: [{ kind: 'bale', count: 3 }, { kind: 'granary', count: 1.5 }, { kind: 'kubo', count: 0.8 }],
   },
   mayon: {
     name: 'Mayon Volcano', place: 'Albay',
@@ -55,8 +60,9 @@ export const THEMES = {
     props: [
       { name: 'Lava boulder', shape: 'round', count: 18, r: [24, 40], solid: 1, base: '#4e4644', top: '#6e6462' },
       { name: 'Coconut palm', shape: 'tree', look: 'palm', count: 12, r: [46, 60], solid: 0.4, base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' },
-      { name: 'Cagsawa ruins', shape: 'crate', look: 'ruin', count: 6, r: [32, 34], solid: 1, base: '#a8826a', top: '#c8a48a' },
+      { name: 'Fallen church stones', shape: 'crate', look: 'ruin', count: 4, r: [30, 32], solid: 1, base: '#a8826a', top: '#c8a48a' },
     ],
+    buildings: [{ kind: 'ruins', count: 0.4 }, { kind: 'kubo', count: 2 }, { kind: 'store', count: 1 }],
   },
 };
 export const THEME_IDS = Object.keys(THEMES);
