@@ -1,0 +1,4 @@
+# Keep line endings exactly as written, so pinned library fingerprints always match.
+* text=auto eol=lf
+assets/vendor/** -text
+*.woff2 binary
