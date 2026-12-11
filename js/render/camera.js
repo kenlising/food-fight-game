@@ -1,5 +1,5 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
-// The camera both renderers share: what part of the field is on screen,
+// The camera: what part of the field is on screen,
 // how zoomed in, and screen shake.
 import { MAP_SIZE } from '../core/config.js';
 import { clamp, rnd } from '../shared/math.js';
@@ -13,10 +13,12 @@ export function resizeCamera(cam, width, height) {
   cam.zoom = clamp(Math.min(width, height) / 760, 0.5, 1.05);
 }
 
-/** Who to follow: you, else whoever got you, else any survivor. */
+/** Who to follow: you, else a teammate still standing, else whoever got you, else any survivor. */
 export function cameraTarget(world, viewerId) {
   const me = world.fighters[viewerId];
   if (me?.alive) return me;
+  const mate = me && world.fighters.find((f) => f.alive && f.team === me.team);
+  if (mate) return mate;
   const killer = me && world.fighters[me.koBy];
   if (killer?.alive) return killer;
   return world.fighters.find((f) => f.alive) || world.fighters[0];
