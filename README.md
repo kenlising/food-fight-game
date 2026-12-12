@@ -1,6 +1,6 @@
 # Food Fight
 
-An animal battle royale where twelve Philippine animals fight with food. Plays in any browser, on phones too, in 3D or 2D.
+An animal battle royale where twenty Philippine animals fight with food. Plays in any browser, on phones too, in 3D.
 
 **Play it:** https://kenlising.github.io/food-fight-game/
 
