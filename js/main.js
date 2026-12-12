@@ -19,7 +19,7 @@ import { drawToss, toStage } from './minigame/toss2d.js';
 import { createControls } from './input/controls.js';
 import { aimAlong, aimNear, ASSIST } from './input/assist.js';
 import { createHud } from './ui/hud.js';
-import { buildRoster, buildChoice, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia, RANDOM, ROLE_TABS, animalsIn } from './ui/menu.js';
+import { buildRoster, buildChoice, buildSelect, wireTabs, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia, RANDOM, ROLE_TABS, animalsIn } from './ui/menu.js';
 import { resultText, plural } from './ui/text.js';
 import { angleDiff } from './shared/math.js';
 
@@ -338,7 +338,7 @@ const describeMap = (id) => {
   const t = THEMES[id];
   byId('mapInfo').textContent = t ? `${t.name}, ${t.place}: ${t.blurb}` : 'A different Philippine scenic spot every match.';
 };
-buildChoice(byId('mapChoice'), [{ id: 'random', label: 'Random' }, ...THEME_IDS.map((id) => ({ id, label: THEMES[id].name }))], settings.theme, (id) => {
+buildSelect(byId('mapChoice'), [{ id: 'random', label: 'Random map' }, ...THEME_IDS.map((id) => ({ id, label: THEMES[id].name }))], settings.theme, (id) => {
   settings.theme = id;
   describeMap(id);
 });
@@ -360,6 +360,10 @@ buildEncyclopedia(byId('encyclopedia'));
 buildPantry(byId('pantry'));
 buildArmorGuide(byId('armorGuide'));
 buildBoxes(byId('boxes'));
+// the menu's tabs (Play, How to play, Guides) and the guide picker, so the menu stays one screen long
+wireTabs([...document.querySelectorAll('.menu-tabs .tab')]);
+const GUIDES = [['encyclopedia', 'Animals'], ['roles', 'Roles'], ['pantry', 'Food'], ['armorGuide', 'Armor & chef'], ['boxes', 'Lunchboxes']];
+buildChoice(byId('guideTabs'), GUIDES.map(([id, label]) => ({ id, label })), 'encyclopedia', (id) => GUIDES.forEach(([g]) => (byId(g).hidden = g !== id)));
 
 byId('playBtn').addEventListener('click', startMatch);
 byId('tossBtn').addEventListener('click', startToss);
