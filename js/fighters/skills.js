@@ -10,6 +10,7 @@ import { FOOD_POOL } from '../items/foods.js';
 import { createWeapon, autoSelect } from '../items/inventory.js';
 import { lineOfSight, pushOutOfSolids } from '../world/map.js';
 import { addHazard, addMud } from '../world/hazards.js';
+import { keepOffCliffs } from '../world/terrain.js';
 import { hurt, blast } from './combat.js';
 import { isBusy, isFoe, knock } from './fighter.js';
 import { applyStatus, STATUSES } from './status.js';
@@ -533,8 +534,10 @@ export function updateMotion(world, f, dt) {
   const m = f.motion;
   if (!m) return false;
   if (m.kind === 'roll') {
+    const ox = f.x, oy = f.y;
     f.x += m.dx * m.speed * dt;
     f.y += m.dy * m.speed * dt;
+    keepOffCliffs(world, f, ox, oy);
     pushOutOfSolids(world, f);
     if (m.mud && (m.mudTimer -= dt) <= 0) {
       m.mudTimer = 0.07;
