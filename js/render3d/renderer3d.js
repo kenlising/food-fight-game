@@ -29,10 +29,11 @@ import { insideBuilding, roofOver } from '../world/buildings.js';
 export const CAMERA = { fov: 40, pitch: (50 * Math.PI) / 180, fill: 0.78, aimHeight: 20 };
 // Behind-the-back and eye-level cameras. far: past this, things are faded out by fog and not drawn.
 export const VIEWS = {
-  third: { fov: 58, back: 200, up: 100, ahead: 150, lookAt: 24, near: 10, fogNear: 700, far: 2600 },
+  third: { fov: 60, back: 220, up: 125, ahead: 210, lookAt: 70, near: 10, fogNear: 700, far: 2600 }, // your animal sits low in the frame, the crosshair clear above it
   first: { fov: 72, eye: 1.5, bob: 1.6, near: 2, fogNear: 500, far: 2300 },
 };
 const TEAM_RING = { me: '#ffd23a', mate: '#4aa8ff' };
+const STALE_NEAR = 260; // freshness bars show on loot this close to you
 const FOE_NAME = '#ff6b5a'; // rivals' names are red, so friend and foe are easy to tell apart
 export const PING_LOOK = { enemy: ['#ff4a3a', 'Rival'], loot: ['#ffd23a', 'Loot'], go: ['#4aa8ff', 'Go here'] };
 const COMPASS = { width: 340, span: Math.PI * 0.75 }; // span: how much of the circle the bar shows
@@ -594,7 +595,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   const cardModel = kit.buildStatic(cardParts()), cards = [];
   const leafAt = pooled(leaves, leafModel), crateAt = pooled(crates, crateModel), cardAt = pooled(cards, cardModel);
 
-  function drawSky(world, time, cam, viewerTeam) {
+  function drawSky(world, time, cam, viewerTeam, observer) {
     const d = world.drop;
     balloon.visible = Boolean(d && !d.done);
     if (balloon.visible) {
@@ -610,6 +611,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       g.position.set(f.x, off ? Math.max(f.glide.h, gy(f.x, f.y)) : gy(f.x, f.y) + f.air.z, f.y);
       g.scale.setScalar(f.r);
       g.rotation.set(Math.sin(time * 2.6 + f.id) * 0.1, facingFor(f.angle), Math.sin(time * 2 + f.id) * 0.08);
+      kit.setLook(g, f === observer && cam.view === 'third' ? 'fade' : 'normal'); // your own leaf doesn't hide the view ahead
       putFlat(shadows, f.x, 0.4, f.y, f.r * 0.7, f.r * 0.5);
     }
     for (let i = n; i < leaves.length; i++) leaves[i].visible = false;
@@ -941,15 +943,17 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, canvas.width, canvas.height);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // a freshness bar only on food near you that's going stale: bars all over the field looked like rivals' health
     for (const item of world.loot) {
-      if (item.kind !== 'weapon' || (pov && distXY(item.x, item.y, observer.x, observer.y) > 700)) continue;
+      if (item.kind !== 'weapon' || distXY(item.x, item.y, observer.x, observer.y) > STALE_NEAR) continue;
+      const k = freshness(item.weapon);
+      if (k > 0.75) continue;
       const p = project(item.x, gy(item.x, item.y), item.y);
       if (!p || p.x < -20 || p.y < -20 || p.x > width + 20 || p.y > height + 20) continue;
-      const k = freshness(item.weapon);
       c.fillStyle = 'rgba(42,26,20,.8)';
-      c.fillRect(p.x - 14, p.y + 6, 28, 4);
-      c.fillStyle = k > 0.5 ? '#7be05a' : k > 0.2 ? '#ffd23a' : '#ff5a3a';
-      c.fillRect(p.x - 14, p.y + 6, 28 * k, 4);
+      c.fillRect(p.x - 10, p.y + 6, 20, 3);
+      c.fillStyle = k > 0.4 ? '#ffd23a' : '#ff5a3a';
+      c.fillRect(p.x - 10, p.y + 6, 20 * k, 3);
     }
     const chef = world.chef;
     if (chef.here) {
@@ -1024,7 +1028,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       updateStage(world, observer, time, cam);
       drawFighters(world, viewerId, observer, time, dt, cam);
       drawThings(world, fx, observer, time, dt, cam);
-      drawSky(world, time, cam, world.fighters[viewerId]?.team ?? -1);
+      drawSky(world, time, cam, world.fighters[viewerId]?.team ?? -1, observer);
       sprites.end();
       foodsEnd();
       [shadows, particles, ...Object.values(hazards)].forEach(finish);
