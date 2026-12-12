@@ -4,6 +4,7 @@
 // Roofs (and anything above head height) are kept apart so the renderer can fade them when
 // you walk inside, or hide them in first person.
 import { shadeHex } from '../shared/color.js';
+import { stretchY, TALL } from './stage3d.js';
 
 const P = (shape, at, size, color, more = {}) => ({ shape, at, size, color, ...more });
 const PYRAMID_HALF = 0.707; // a unit pyramid's base reaches this far from its middle
@@ -160,8 +161,9 @@ function belfry(w, height, stone, cap) {
 /** A building's parts: { solid, roof }. walls and posts: the rules' pieces of this building. */
 export function buildingParts(b, walls, posts) {
   const look = LOOKS[b.kind];
-  if (b.kind === 'banca') return look([walls[0] || b], walls);
-  return look ? look(b, walls, posts) : { solid: walls.flatMap((w) => wallBlock(w, 50, '#c9a05a')), roof: [] };
+  if (b.kind === 'banca') return look([walls[0] || b], walls); // a boat on the sand: already the right size
+  const { solid, roof } = look ? look(b, walls, posts) : { solid: walls.flatMap((w) => wallBlock(w, 50, '#c9a05a')), roof: [] };
+  return { solid: stretchY(solid, TALL.building), roof: stretchY(roof, TALL.building) }; // houses tower over the animals, as they should
 }
 
 /** A Recovery Kitchen: a little roadside stall with a big pot on the fire and an orange flag. */
