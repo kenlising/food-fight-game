@@ -21,6 +21,7 @@ import { dropProgress, nearestAirdrop } from '../world/drop.js';
 import { reviveTarget } from '../fighters/revive.js';
 import { teamPing } from '../world/pings.js';
 import { squadLeader, landingSpot } from '../fighters/squad.js';
+import { cardInReach, kitchenInReach } from '../world/recovery.js';
 
 // How a CPU picks who to fight. Lower scores win; a score starts as the distance.
 const TARGET = {
@@ -33,7 +34,7 @@ const TARGET = {
   downed: 1.8, // a knocked-down rival matters less than one still fighting (but gets finished off)
 };
 // Team play: how far a CPU lets its team leader get, and how far it runs to help a teammate.
-const TEAM = { follow: 300, rejoin: 520, helpRange: 900, helpTime: 2.5, reviveRange: 700, pingEvery: 6 };
+const TEAM = { follow: 300, rejoin: 520, helpRange: 900, helpTime: 2.5, reviveRange: 700, pingEvery: 6, cardRange: 1400 };
 
 /** Seconds since this match's animals hit the ground (the drop-in doesn't count as fighting time). */
 const fightTime = (world) => (!world.drop ? world.time : world.drop.done ? world.time - world.drop.landedAt : 0);
@@ -177,6 +178,8 @@ function chooseGoal(world, f, target, d) {
   if (target && d < 260) return null;
   const hurt = downedMate(world, f);
   if (hurt && (!target || d > 350)) return hurt; // go pick up a teammate
+  const recovery = recoveryGoal(world, f);
+  if (recovery && (!target || d > 450)) return recovery; // a fallen teammate's card, or a kitchen to cook them back
   const leader = teamLeader(world, f), apart = distXY(leader.x, leader.y, f.x, f.y);
   if (leader !== f && apart > TEAM.rejoin) return leader; // fell far behind the team
   if (!target) {
@@ -190,6 +193,14 @@ function chooseGoal(world, f, target, d) {
   const ping = !target && teamPing(world, f);
   const crate = nearestAirdrop(world, f);
   return armor || chef || better || crate || (ping && ping.kind !== 'enemy' ? ping : null) || nearestLoot(world, f, 'box', 320) || (leader !== f && apart > TEAM.follow ? leader : null);
+}
+
+/** A fallen teammate's lunch card to fetch, or (carrying cards) the nearest kitchen still working. */
+function recoveryGoal(world, f) {
+  const nearest = (list) => list.reduce((best, p) => (!best || distXY(p.x, p.y, f.x, f.y) < distXY(best.x, best.y, f.x, f.y) ? p : best), null);
+  if (f.cards.length) return nearest(world.kitchens.filter((k) => !k.used && !isOutside(world.ring, k.x, k.y, 40)));
+  const card = nearest(world.cards.filter((c) => c.team === f.team));
+  return card && distXY(card.x, card.y, f.x, f.y) < TEAM.cardRange ? card : null;
 }
 
 /** The nearest knocked-down teammate worth running to, or null. */
@@ -297,6 +308,12 @@ export function think(world, f, dt) {
   if (target && target.id !== b.pinged && b.pingWait <= 0 && world.teams !== world.fighters.length) {
     [b.pinged, b.pingWait] = [target.id, TEAM.pingEvery];
     [intent.ping, intent.pingX, intent.pingY] = [true, target.x, target.y];
+  }
+  // cooking a teammate back, or picking up their card: stand still and grab
+  if (f.recalling || ((cardInReach(world, f) || (f.cards.length && kitchenInReach(world, f))) && (!target || d > 300))) {
+    intent.grab = !f.recalling;
+    intent.slot = -1;
+    return intent;
   }
   // reviving: stand by the downed teammate until they're up
   if (f.reviving >= 0 || (reviveTarget(world, f) && (!target || d > 300))) {
