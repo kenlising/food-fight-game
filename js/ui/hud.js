@@ -2,7 +2,7 @@
 // The heads-up display: health, the two food slots, skill/dash/eat buttons,
 // effects, kill feed and minimap. It only touches the page when a value changes,
 // which keeps phones smooth.
-import { FIGHTER, ULT } from '../core/config.js';
+import { FIGHTER, ULT, VISION } from '../core/config.js';
 import { TAU, distXY } from '../shared/math.js';
 import { byId, el } from '../shared/dom.js';
 import { FOODS, FOOD_ROLES } from '../items/foods.js';
@@ -340,7 +340,7 @@ export function createHud(controls) {
 
     const effects = Object.keys(me.status).concat(me.hidden ? ['hidden'] : []);
     setList(r.statusList, effects.join(), effects.map((n) =>
-      el('li', { class: n === 'hidden' || STATUSES[n].good ? 'good' : 'bad', text: n === 'hidden' ? 'Hidden' : STATUSES[n].label })));
+      el('li', { class: n === 'hidden' || STATUSES[n].good ? 'good' : 'bad', text: n === 'hidden' ? (me.still >= VISION.stillTime ? 'Sneaking' : 'Hidden') : STATUSES[n].label })));
     setList(r.feed, fx.feed.map((f) => f.text).join('|'), fx.feed.map((f) => el('li', { class: f.mine ? 'mine' : '', text: f.text })));
 
     me.slots.forEach((w, i) => updateSlot(slots[i], w, i === me.active));
