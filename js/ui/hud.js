@@ -7,7 +7,7 @@ import { TAU, distXY } from '../shared/math.js';
 import { byId, el } from '../shared/dom.js';
 import { FOODS, FOOD_ROLES } from '../items/foods.js';
 import { QUALITY, freshness } from '../items/quality.js';
-import { activeWeapon, eatValue, hasFreeSlot } from '../items/inventory.js';
+import { activeWeapon, attackType, eatValue, hasFreeSlot, isDualWield } from '../items/inventory.js';
 import { reachableWeapon } from '../items/loot.js';
 import { SKILLS, ULTS } from '../fighters/skills.js';
 import { STATUSES, hasStatus } from '../fighters/status.js';
@@ -97,7 +97,7 @@ export function createHud(controls) {
     if (!mapSize || !box.width) return;
     controls.pingAt(((e.clientX - box.left) / box.width) * mapSize, ((e.clientY - box.top) / box.height) * mapSize);
   });
-  // Throw (third and first person on touch screens): keeps throwing while held.
+  // The attack button (third and first person on touch screens): keeps attacking while held.
   r.bFire.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     r.bFire.setPointerCapture?.(e.pointerId);
@@ -338,12 +338,17 @@ export function createHud(controls) {
     r.hpBar.classList.toggle('low', me.hp / me.maxHp < 0.35);
     setText(r.hpText, `${Math.ceil(me.hp)}/${me.maxHp} · ${me.animal.name} (${ROLES[me.animal.role].name})`);
 
-    const effects = Object.keys(me.status).concat(me.hidden ? ['hidden'] : []);
-    setList(r.statusList, effects.join(), effects.map((n) =>
-      el('li', { class: n === 'hidden' || STATUSES[n].good ? 'good' : 'bad', text: n === 'hidden' ? (me.still >= VISION.stillTime ? 'Sneaking' : 'Hidden') : STATUSES[n].label })));
+    const extra = { hidden: me.still >= VISION.stillTime ? 'Sneaking' : 'Hidden', dual: 'Dual wield' };
+    const effects = Object.keys(me.status).concat(me.hidden ? ['hidden'] : [], isDualWield(me) ? ['dual'] : []);
+    setList(r.statusList, effects.join() + extra.hidden, effects.map((n) =>
+      el('li', { class: extra[n] || STATUSES[n].good ? 'good' : 'bad', text: extra[n] || STATUSES[n].label })));
     setList(r.feed, fx.feed.map((f) => f.text).join('|'), fx.feed.map((f) => el('li', { class: f.mine ? 'mine' : '', text: f.text })));
 
     me.slots.forEach((w, i) => updateSlot(slots[i], w, i === me.active));
+    // the attack button says what the held food does: swing a melee food (or a paw), drink, set a trap, or throw
+    const kind = FOODS[attackType(me)].kind;
+    const fireText = kind === 'melee' ? 'Swing' : kind === 'drink' ? 'Drink' : kind === 'trap' ? 'Set trap' : 'Throw';
+    if (r.bFire.textContent !== fireText) r.bFire.textContent = fireText;
     updateArmor(me);
     setText(r.bSkillName, skill.name);
     setVar(r.bSkill, '--cd', `${Math.max(0, me.skillCooldown / skill.cooldown) * 100}%`);
