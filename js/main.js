@@ -17,7 +17,7 @@ import { canUse3d, load3d } from './render3d/load3d.js';
 import { createToss, stepToss, throwAt } from './minigame/toss.js';
 import { drawToss, toStage } from './minigame/toss2d.js';
 import { createControls } from './input/controls.js';
-import { aimAlong } from './input/assist.js';
+import { aimAlong, aimNear, ASSIST } from './input/assist.js';
 import { createHud } from './ui/hud.js';
 import { buildRoster, buildChoice, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia, RANDOM, ROLE_TABS, animalsIn } from './ui/menu.js';
 import { resultText, plural } from './ui/text.js';
@@ -264,7 +264,15 @@ function updateBattle(dt) {
         const helped = aimAlong(world, me, controls.look.yaw, app.cam.view, it);
         app.cam.assist = helped?.id ?? -1;
         if (it.ping && helped && !me.air && !controls.pingedMap) [it.pingX, it.pingY] = [helped.x, helped.y]; // ping the rival you're aiming at
-      }
+        // while you throw or move, the view drifts onto the picked rival (more on touch screens)
+        if (helped && (it.fire || it.mx || it.my)) {
+          const want = Math.atan2(helped.y - me.y, helped.x - me.x), pull = controls.touchMode ? ASSIST.pull.touch : ASSIST.pull.mouse;
+          controls.look.yaw += angleDiff(want, controls.look.yaw) * Math.min(1, pull * TICK);
+        }
+      } else if (it.fire) {
+        // top view: a throw close to a rival goes onto them (and ahead of them)
+        app.cam.assist = aimNear(world, me, controls.touchMode ? 'touch' : 'top', it)?.id ?? -1;
+      } else app.cam.assist = -1;
       inputs = { [app.viewerId]: it };
     }
     stepWorld(world, inputs);
