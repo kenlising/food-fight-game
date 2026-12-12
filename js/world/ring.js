@@ -2,10 +2,11 @@
 // The marching-ant ring. It waits, then shrinks toward the next (smaller) circle.
 // Anyone outside it takes damage that grows with each phase. The final circle
 // slowly closes all the way, so two animals hiding from each other can't stall a match.
-import { MAP_SIZE, RING } from '../core/config.js';
+import { MAP_SIZE, RING, FIGHTER } from '../core/config.js';
 import { clamp, lerp, distXY } from '../shared/math.js';
 
 const LAST_PHASE = RING.radii.length - 1;
+const RING_WARN = 10; // seconds of red warning before the ants march
 
 /**
  * size: the field's width. On a bigger field every circle is bigger and the ants march for longer.
@@ -57,16 +58,16 @@ export function updateRing(ring, rng, dt) {
   if (ring.timer <= 0) {
     ring.phase++;
     ring.shrinking = false;
-    ring.timer = Math.max(RING.minWait, RING.firstWait + 2 - ring.phase * 2) * Math.max(1, Math.sqrt(ring.scale));
+    ring.timer = Math.max(RING.minWait, RING.firstWait - ring.phase * RING.waitDrop) * Math.max(1, ring.scale ** RING.timeGrowth);
     planNext(ring, rng);
   }
 }
 
 export const isOutside = (ring, x, y, margin = 0) => distXY(x, y, ring.x, ring.y) > ring.r - margin;
-export const stormDps = (ring) => RING.baseDps + ring.phase * RING.dpsPerPhase;
+export const stormDps = (ring) => (RING.baseDps + ring.phase * RING.dpsPerPhase) * FIGHTER.hpScale;
 
 export function ringStatus(ring) {
   if (isFinalCircle(ring)) return { text: ring.timer <= 0 ? 'Final circle: closing!' : 'Final circle', urgent: true };
   if (ring.shrinking) return { text: 'Ants are marching!', urgent: true };
-  return { text: `Ants march in ${Math.ceil(Math.max(0, ring.timer))}s`, urgent: false };
+  return { text: `Ants march in ${Math.ceil(Math.max(0, ring.timer))}s`, urgent: ring.timer <= RING_WARN }; // the last seconds before they march are red
 }
