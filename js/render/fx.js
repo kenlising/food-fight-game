@@ -45,7 +45,9 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
   for (const e of events) {
     const label = floatLabel(e, viewerId);
     const line = feedLine(world, e, viewerId);
-    if (line) fx.feed.push({ text: line, mine: line.startsWith('You'), life: FEED_LIFE });
+    const last = fx.feed[fx.feed.length - 1];
+    if (line && last?.base === line) Object.assign(last, { n: last.n + 1, text: `${line} ×${last.n + 1}`, life: FEED_LIFE }); // the same line again: count it
+    else if (line) fx.feed.push({ text: line, base: line, n: 1, mine: line.startsWith('You'), life: FEED_LIFE });
     switch (e.type) {
       case 'throw': play(FOODS[e.food].sound || 'throw', e); break;
       case 'drink': burst(fx, e.x, e.y, FOODS[e.food].color, 12, 140, 4); play('good', e); break;
