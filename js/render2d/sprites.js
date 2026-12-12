@@ -578,9 +578,12 @@ function drawFace(c, a, r, angle, blink) {
     if (k > 1) { // the tarsier's huge, gentle amber eyes
       c.fillStyle = '#f2f0e8'; fillCircle(c, s * ex, ey, r * 0.1 * k); c.lineWidth = Math.max(1.5, r * 0.05); c.strokeStyle = LINE; c.stroke();
       c.fillStyle = eye.iris || '#c98a2a'; fillCircle(c, s * ex + lx, ey + ly, r * 0.075 * k);
-    } else if (dark) { c.fillStyle = '#f4efe6'; fillCircle(c, s * ex, ey, r * 0.15); }
-    c.fillStyle = '#1a1416'; fillCircle(c, s * ex + lx, ey + ly, r * 0.1 * (k > 1 ? 0.55 * k : 1));
-    c.fillStyle = '#fff'; fillCircle(c, s * ex + lx - r * 0.03 * k, ey + ly - r * 0.04 * k, r * 0.038 * k);
+    } else if (dark) { c.fillStyle = '#f4efe6'; fillCircle(c, s * ex, ey, r * 0.17); }
+    const big = k > 1 ? 0.55 * k : 1.25, er = r * 0.1 * big; // big glossy bead eyes
+    c.fillStyle = '#1a1416'; fillCircle(c, s * ex + lx, ey + ly, er);
+    c.fillStyle = '#3a2a2a'; fillCircle(c, s * ex + lx, ey + ly + er * 0.3, er * 0.55);
+    c.fillStyle = '#fff'; fillCircle(c, s * ex + lx - er * 0.32, ey + ly - er * 0.36, er * 0.4);
+    fillCircle(c, s * ex + lx + er * 0.34, ey + ly + er * 0.34, er * 0.16);
   }
   c.fillStyle = 'rgba(255,110,130,.4)';
   for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.55, r * 0.2, r * 0.13, r * 0.08); c.fill(); }
