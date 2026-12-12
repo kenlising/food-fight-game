@@ -284,3 +284,16 @@ body.pov.touch .hud-br { grid-template-areas: "grab grab grab grab" ". ping eat 
   body.pov.touch .hud-br { grid-template-columns: auto auto auto; grid-template-areas: "grab grab grab" "fire ping eat" "ult dash skill"; }
   body.pov.touch .act.fire { width: calc(var(--btn) * 1.2); height: calc(var(--btn) * 1.2); }
 }
+
+/* In the air: only the Jump button (while riding), Ping and the map. Everything else comes back on landing. */
+.hud.air .hud-bc, .hud.air .act.eat, .hud.air .act.ult, .hud.air .act.skill, .hud.air .act.fire, .hud.air .act.grab { display: none !important; }
+.hud.air:not(.ride) .act.dash { display: none; }
+.hud.ride .hud-br { grid-template-areas: "ping dash" !important; grid-template-columns: auto auto !important; }
+.hud.ride .act.dash { width: calc(var(--btn) * 1.9); height: calc(var(--btn) * 1.9); background: #ffd23a; font-size: clamp(18px, 5vmin, 26px); animation: jump-glow 0.8s ease-in-out infinite alternate; }
+.hud.ride.wait .act.dash { background: #e8e0d4; animation: none; opacity: .7; }
+@keyframes jump-glow { from { box-shadow: 0 0 0 4px rgba(255,210,58,.6); } to { box-shadow: 0 0 0 12px rgba(255,210,58,.15); } }
+/* Bigger, easier targets on touch screens. */
+body.touch .squad-ctl .act { min-height: 44px; font-size: 13px; padding: 4px 10px; }
+body.touch .act.ping { min-height: 48px; min-width: 56px; }
+body.touch .act.small { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) { .hud.ride .act.dash { animation: none; } }
