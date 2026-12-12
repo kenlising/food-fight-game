@@ -7,10 +7,15 @@ import { clamp, lerp, distXY } from '../shared/math.js';
 
 const LAST_PHASE = RING.radii.length - 1;
 
-/** size: the field's width. On a bigger field every circle is bigger and the ants march for longer. */
+/**
+ * size: the field's width. On a bigger field every circle is bigger and the ants march for longer.
+ * The first circle sits a little off the middle, and every circle after it lands somewhere new
+ * inside the last one, so no two matches close in on the same spot.
+ */
 export function createRing(rng, size = MAP_SIZE) {
-  const scale = size / MAP_SIZE, mid = size / 2, r = RING.radii[0] * scale;
-  const ring = { x: mid, y: mid, r, from: { x: mid, y: mid, r }, next: { x: mid, y: mid, r }, phase: 0, shrinking: false, timer: RING.firstWait * Math.max(1, scale), size, scale };
+  const scale = size / MAP_SIZE, r = RING.radii[0] * scale, a = rng.angle(), off = rng.range(0, RING.firstOffset) * size;
+  const x = size / 2 + Math.cos(a) * off, y = size / 2 + Math.sin(a) * off;
+  const ring = { x, y, r, from: { x, y, r }, next: { x, y, r }, phase: 0, shrinking: false, timer: RING.firstWait * Math.max(1, scale), size, scale };
   planNext(ring, rng);
   return ring;
 }
@@ -24,11 +29,13 @@ export function planNext(ring, rng) {
     ring.next = { x: ring.x, y: ring.y, r: ring.r };
     return;
   }
-  const r = RING.radii[ring.phase + 1] * ring.scale, a = rng.angle(), off = rng.range(0, (ring.r - r) * 0.7);
+  // anywhere inside the current circle (most of the way out, as often as not), but not hanging off the field
+  const r = RING.radii[ring.phase + 1] * ring.scale, a = rng.angle(), off = rng.range(RING.drift[0], RING.drift[1]) * (ring.r - r);
+  const margin = Math.min(r * 0.6, ring.size / 2);
   ring.next = {
     r,
-    x: clamp(ring.x + Math.cos(a) * off, 300, ring.size - 300),
-    y: clamp(ring.y + Math.sin(a) * off, 300, ring.size - 300),
+    x: clamp(ring.x + Math.cos(a) * off, margin, ring.size - margin),
+    y: clamp(ring.y + Math.sin(a) * off, margin, ring.size - margin),
   };
 }
 
