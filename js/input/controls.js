@@ -86,8 +86,9 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
   surface.addEventListener('mousedown', (e) => {
     Object.assign(mouse, local(e));
     if (pov() && !locked() && isPlaying()) {
-      // the first click captures the mouse for looking around; it doesn't throw
+      // the first click captures the mouse for looking around; it doesn't throw (but in the balloon it jumps)
       surface.requestPointerLock?.()?.catch?.(() => {});
+      pressed.click = true;
       return;
     }
     if (e.button === 0) mouse.down = true;
@@ -194,6 +195,7 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
       [it.pingX, it.pingY] = [p.x, p.y];
     }
     mapSpot = null;
+    if (pressed.click && me.air?.phase === 'ride') it.dash = true;
     it.slot = pressed.cycle ? (me.active + 1) % FIGHTER.slots : slot;
     pressed = {};
     slot = -1;
