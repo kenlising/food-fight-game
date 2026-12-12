@@ -15,14 +15,14 @@ const LAST_PHASE = RING.radii.length - 1;
 export function createRing(rng, size = MAP_SIZE) {
   const scale = size / MAP_SIZE, r = RING.radii[0] * scale, a = rng.angle(), off = rng.range(0, RING.firstOffset) * size;
   const x = size / 2 + Math.cos(a) * off, y = size / 2 + Math.sin(a) * off;
-  const ring = { x, y, r, from: { x, y, r }, next: { x, y, r }, phase: 0, shrinking: false, timer: RING.firstWait * Math.max(1, scale), size, scale };
+  const ring = { x, y, r, from: { x, y, r }, next: { x, y, r }, phase: 0, shrinking: false, timer: RING.firstWait * Math.max(1, scale ** RING.timeGrowth), size, scale };
   planNext(ring, rng);
   return ring;
 }
 
 export const isFinalCircle = (ring) => ring.phase >= LAST_PHASE;
 /** Big fields shrink more slowly, so there's time to walk across. */
-const shrinkTime = (ring) => RING.shrinkTime * Math.max(1, ring.scale);
+const shrinkTime = (ring) => RING.shrinkTime * Math.max(1, ring.scale ** RING.timeGrowth);
 
 export function planNext(ring, rng) {
   if (isFinalCircle(ring)) {
