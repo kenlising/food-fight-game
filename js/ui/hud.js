@@ -331,7 +331,7 @@ export function createHud(controls) {
     const solo = world.teams === world.fighters.length;
     setText(r.hudAlive, solo ? `${world.aliveCount} alive` : `${plural(world.teamsAlive, 'team')} left`);
     setText(r.hudKills, plural(me.kills, 'splat'));
-    setText(r.hudRing, world.drop && !world.drop.done ? 'Dropping in…' : status.text);
+    setText(r.hudRing, world.drop && !world.drop.done ? (me.air ? 'Dropping in…' : 'Waiting for everyone to land') : status.text);
     r.hudRing.classList.toggle('urgent', status.urgent);
 
     setVar(r.hpBar, '--hp', `${Math.max(0, (me.hp / me.maxHp) * 100).toFixed(1)}%`);
