@@ -3,7 +3,7 @@
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, k) => a + (b - a) * k;
-export const distXY = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+export const distXY = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }; // sqrt: much quicker than Math.hypot, and called a lot
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 /** Visual-only randomness (sparks, shake). Game rules use the seeded rng instead. */
 export const rnd = (a, b) => a + Math.random() * (b - a);
