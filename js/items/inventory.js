@@ -15,6 +15,11 @@ export function createWeapon(type, tier = 'good', fresh = 1) {
 export const activeWeapon = (f) => f.slots[f.active] || null;
 export const attackType = (f) => activeWeapon(f)?.type || PAW;
 export const hasFreeSlot = (f) => f.slots.some((s) => !s);
+/** Two of the same melee food, one in each paw: dual wielding (see DUAL in config.js). */
+export const isDualWield = (f) => {
+  const [a, b] = f.slots;
+  return Boolean(a && b && a.type === b.type && FOODS[a.type].kind === 'melee' && !FOODS[a.type].natural);
+};
 
 export function selectSlot(f, i) {
   if (i >= 0 && i < f.slots.length) f.active = i;
