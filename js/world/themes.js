@@ -21,6 +21,7 @@ export const THEMES = {
       { name: 'Hay bale', shape: 'crate', look: 'hut', count: 3, r: [26, 28], solid: 1, base: '#c9a05a', top: '#8a6a3a' },
     ],
     buildings: [{ kind: 'kubo', count: 3 }, { kind: 'store', count: 1 }, { kind: 'church', count: 0.4 }],
+    terrain: { style: 'cone', hills: 12, radius: [150, 240], height: [70, 120] }, // the Chocolate Hills themselves
   },
   boracay: {
     name: 'Boracay White Beach', place: 'Malay, Aklan',
@@ -35,6 +36,7 @@ export const THEMES = {
       { name: 'Beach hut', shape: 'crate', look: 'hut', count: 3, r: [30, 32], solid: 1, base: '#d8b070', top: '#a07840' },
     ],
     buildings: [{ kind: 'cottage', count: 3 }, { kind: 'store', count: 1.2 }, { kind: 'lifeguard', count: 0.8 }, { kind: 'banca', count: 2.5 }],
+    terrain: { style: 'dune', hills: 10, radius: [220, 380], height: [20, 42] }, // low sand dunes
   },
   banaue: {
     name: 'Banaue Rice Terraces', place: 'Ifugao',
@@ -49,6 +51,7 @@ export const THEMES = {
       { name: 'Woodpile', shape: 'crate', look: 'hut', count: 3, r: [26, 28], solid: 1, base: '#7a5232', top: '#a88a52' },
     ],
     buildings: [{ kind: 'bale', count: 3 }, { kind: 'granary', count: 1.5 }, { kind: 'kubo', count: 0.8 }],
+    terrain: { style: 'terrace', hills: 6, radius: [320, 520], height: [90, 150] }, // stepped rice terraces
   },
   mayon: {
     name: 'Mayon Volcano', place: 'Albay',
@@ -63,6 +66,37 @@ export const THEMES = {
       { name: 'Fallen church stones', shape: 'crate', look: 'ruin', count: 4, r: [30, 32], solid: 1, base: '#a8826a', top: '#c8a48a' },
     ],
     buildings: [{ kind: 'ruins', count: 0.4 }, { kind: 'kubo', count: 2 }, { kind: 'store', count: 1 }],
+    terrain: { style: 'dune', hills: 8, radius: [200, 320], height: [25, 55], volcano: 170 }, // lava ridges, and Mayon's slope rising to one side
+  },
+  elnido: {
+    name: 'El Nido Lagoons', place: 'El Nido, Palawan',
+    blurb: 'Sheer limestone cliffs rising out of hidden lagoons and little white-sand coves.',
+    ground: '#d8d0a8', groundSpecks: ['#c8c098', '#e8e0b8', '#a8b878'], outside: '#1fa8b0', edge: '#6a6a62',
+    cover: { name: 'Pandan shrubs', color: '#4f8f44', light: '#78b860', dots: '#e8e090' },
+    wall: { name: 'Driftwood fence', color: '#9a8a72', top: '#c8b89a' },
+    burrow: 'Sea cave', decor: { color: 'rgba(31,168,176,.5)', base: '#bfeff0' },
+    props: [
+      { name: 'Limestone pillar', shape: 'round', look: 'karst', count: 12, r: [40, 62], solid: 1, base: '#6a6a64', top: '#4f8f44' },
+      { name: 'Coconut palm', shape: 'tree', look: 'palm', count: 16, r: [46, 62], solid: 0.4, base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' },
+      { name: 'Kayak stack', shape: 'crate', look: 'hut', count: 3, r: [26, 28], solid: 1, base: '#e8a040', top: '#2f7fd8' },
+    ],
+    buildings: [{ kind: 'cottage', count: 2.5 }, { kind: 'banca', count: 3 }, { kind: 'store', count: 1 }],
+    terrain: { style: 'cone', hills: 9, radius: [150, 230], height: [100, 150] }, // steep limestone knolls
+  },
+  vigan: {
+    name: 'Vigan Heritage Town', place: 'Vigan, Ilocos Sur',
+    blurb: 'Cobblestone streets lined with Spanish-era stone houses, horse-drawn calesas and burnay clay jars. A UNESCO World Heritage City.',
+    ground: '#b8a082', groundSpecks: ['#a89072', '#c8b092', '#98826a'], outside: '#6a8a4a', edge: '#7a5a3a', cobbles: true,
+    cover: { name: 'Bougainvillea', color: '#5a8a3a', light: '#7aaa52', dots: '#e83a8a' },
+    wall: { name: 'Brick wall', color: '#a8583a', top: '#c8785a' },
+    burrow: 'Old cellar', decor: { color: 'rgba(160,70,40,.35)', base: '#e8d8b8' },
+    props: [
+      { name: 'Burnay jar', shape: 'round', look: 'jar', count: 16, r: [22, 30], solid: 1, base: '#5e4030', top: '#8a6a4a' },
+      { name: 'Acacia tree', shape: 'tree', count: 12, r: [52, 66], solid: 0.4, base: '#6b4423', top: '#4f8a3a', light: '#6aa652' },
+      { name: 'Calesa', shape: 'crate', look: 'calesa', count: 4, r: [28, 30], solid: 1, base: '#2a2a2e', top: '#d8b45a' },
+    ],
+    buildings: [{ kind: 'bahaynabato', count: 3.5 }, { kind: 'church', count: 0.6 }, { kind: 'store', count: 1 }],
+    terrain: { style: 'dune', hills: 7, radius: [260, 420], height: [30, 60] }, // gentle rises, like the hill under Bantay's bell tower
   },
 };
 export const THEME_IDS = Object.keys(THEMES);
