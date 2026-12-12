@@ -22,7 +22,9 @@ import { drawArmorIcon, drawFoodIcon } from '../render2d/sprites.js';
 import { STICK } from '../input/controls.js';
 import { plural } from './text.js';
 import { squadLeader, landingSpot } from '../fighters/squad.js';
-import { dropProgress } from '../world/drop.js';
+import { dropProgress, canJump } from '../world/drop.js';
+import { cardInReach, kitchenInReach } from '../world/recovery.js';
+import { RECOVER } from '../core/config.js';
 
 const MINIMAP_EVERY = 6; // redraw the minimap every few frames
 export const PING_COLORS = { enemy: '#ff4a3a', loot: '#ffd23a', go: '#4aa8ff' };
@@ -141,8 +143,9 @@ export function createHud(controls) {
     const touch = controls.touchMode, team = world.teams !== world.fighters.length && world.fighters.some((f) => f !== me && f.alive && f.team === me.team);
     const spot = team && !me.solo ? landingSpot(world, me.team) : null, leader = team ? squadLeader(world, me.team) : null;
     if (me.air.phase !== 'ride') return spot && world.squads[me.team].spot ? 'Glide to the landing spot (the blue mark)' : 'Steer to pick your landing spot';
-    const jump = touch ? 'Dash: jump' : 'Space: jump';
-    if (!team) return touch ? 'Tap Dash to jump!' : 'Press Space or click to jump!';
+    if (!canJump(world.drop)) return dropProgress(world.drop) < world.drop.enter ? 'Almost over the island… get ready to jump' : 'Jumping!';
+    const jump = touch ? 'Jump button' : 'Space or click: jump';
+    if (!team) return touch ? 'Tap Jump whenever you like!' : 'Press Space or click to jump, any time!';
     if (me.solo) return `Going solo · ${jump}`;
     const pick = touch ? 'tap the map: landing spot' : 'Z or map: landing spot';
     if (leader !== me) return `${leader.name || leader.animal.name} leads the landing · ${pick}`;
@@ -202,6 +205,25 @@ export function createHud(controls) {
       mini.moveTo(spot.x * k + 5, spot.y * k - 5);
       mini.lineTo(spot.x * k - 5, spot.y * k + 5);
       mini.stroke();
+    }
+    for (const kch of world.kitchens) { // recovery kitchens: a pot, grey once used
+      mini.fillStyle = kch.used ? 'rgba(120,120,120,.8)' : '#ff8a3a';
+      mini.strokeStyle = '#2a1a14';
+      mini.lineWidth = 2;
+      mini.beginPath();
+      mini.arc(kch.x * k, kch.y * k, 7, 0, Math.PI);
+      mini.closePath();
+      mini.fill();
+      mini.stroke();
+      mini.fillRect(kch.x * k - 9, kch.y * k - 1, 18, 2);
+    }
+    for (const c of world.cards) { // your fallen teammates' lunch cards
+      if (c.team !== me?.team) continue;
+      mini.fillStyle = '#ffffff';
+      mini.strokeStyle = '#4aa8ff';
+      mini.lineWidth = 2;
+      mini.fillRect(c.x * k - 5, c.y * k - 4, 10, 8);
+      mini.strokeRect(c.x * k - 5, c.y * k - 4, 10, 8);
     }
     if (d && !d.done) { // the balloon's route, and the balloon
       mini.strokeStyle = 'rgba(255,255,255,.8)';
@@ -329,21 +351,40 @@ export function createHud(controls) {
     setText(r.bUltName, ULTS[me.animal.ult].name);
     setVar(r.bUlt, '--cd', `${(1 - me.ult / ULT.charge) * 100}%`);
     r.bUlt.classList.toggle('ready', me.ult >= ULT.charge);
-    setVar(r.bDash, '--cd', `${Math.max(0, me.dashCooldown / (FIGHTER.dashCooldown * roleMul(me, 'dashCooldown'))) * 100}%`);
+    // In the air only what matters shows: while riding, Dash turns into a big Jump button.
+    const ride = me.air?.phase === 'ride', canGo = ride && canJump(world.drop);
+    r.hud.classList.toggle('air', Boolean(me.air));
+    r.hud.classList.toggle('ride', ride);
+    r.hud.classList.toggle('wait', ride && !canGo);
+    setButton(r.bDash, ride ? (canGo ? 'Jump!' : 'Wait…') : 'Dash', 'Space');
+    setVar(r.bDash, '--cd', ride ? '0%' : `${Math.max(0, me.dashCooldown / (FIGHTER.dashCooldown * roleMul(me, 'dashCooldown'))) * 100}%`);
     setText(r.bEatText, weapon && !me.eating ? `Eat +${eatValue(weapon, me)}` : me.eating ? 'Munch…' : 'Eat');
     r.bEat.disabled = !weapon || Boolean(me.eating);
     r.bDrop.disabled = !weapon;
 
     updateSquad(world, me);
-    // The grab button: reviving a teammate comes first, then the chef, then swapping for food on the ground.
-    const mate = me.alive && !me.air && reviveTarget(world, me);
-    const offer = !mate && me.alive && chefOffer(world, me);
-    const ground = !offer && me.alive && reachableWeapon(world, me);
+    // The grab button: reviving a teammate comes first, then lunch cards and kitchens, then the chef, then swapping food.
+    const up = me.alive && !me.air && !me.downed, nameOf = (f) => f.name || f.animal.name;
+    const mate = up && reviveTarget(world, me);
+    const card = !mate && up && cardInReach(world, me);
+    const kitchen = !mate && !card && up && me.cards.length > 0 && kitchenInReach(world, me);
+    const offer = !mate && !card && !kitchen && up && chefOffer(world, me);
+    const ground = !offer && !card && !kitchen && up && reachableWeapon(world, me);
     const swap = ground && !hasFreeSlot(me);
-    r.bGrab.hidden = !offer && !swap && !mate;
+    r.bGrab.hidden = !offer && !swap && !mate && !card && !kitchen && !me.recalling;
     let button = '', prompt = '';
     const reviving = world.fighters[me.reviving];
-    if (reviving?.downed) {
+    const carried = me.cards.map((c) => nameOf(world.fighters[c.of])).join(' & ');
+    if (me.recalling) {
+      button = `Cooking ${Math.floor((me.recalling.t / RECOVER.time) * 100)}%`;
+      prompt = `Stay at the kitchen: bringing back ${carried}…`;
+    } else if (kitchen) {
+      button = `Bring back ${carried}`;
+      prompt = `E: cook ${carried} back at the Recovery Kitchen`;
+    } else if (card) {
+      button = `Take ${nameOf(world.fighters[card.of])}'s card`;
+      prompt = `E: pick up ${nameOf(world.fighters[card.of])}'s lunch card, then take it to a Recovery Kitchen`;
+    } else if (reviving?.downed) {
       button = `Reviving ${Math.floor((reviving.downed.revive / REVIVE.time) * 100)}%`;
       prompt = `Stay close: reviving ${reviving.name || reviving.animal.name}…`;
     } else if (mate) {
@@ -362,7 +403,10 @@ export function createHud(controls) {
     setText(r.bGrabText, button);
     if (me.air) prompt = airPrompt(world, me);
     setText(r.prompt, controls.touchMode && !me.air ? (offer ? `Gives your ${FOODS[offer.food.type].name}` : '') : prompt);
+    const myCard = !me.alive && (world.cards.find((c) => c.of === me.id) || world.fighters.find((f) => f.cards.some((c) => c.of === me.id))?.cards.find((c) => c.of === me.id));
     const warn = me.downed ? `You're down! Crawl to a teammate (${Math.ceil(me.downed.hp / REVIVE.bleed)}s left)`
+      : myCard ? `Your team can bring you back: your lunch card has ${Math.ceil(myCard.life)}s left`
+      : me.alive && me.cards.length ? `Carrying ${carried}'s card: find a Recovery Kitchen (pot on the map)`
       : me.alive && !me.air && isOutside(world.ring, me.x, me.y) ? 'Get inside the ring! The ants are biting!' : '';
     setText(r.warn, warn);
 
