@@ -21,6 +21,8 @@ export const TICK = 1 / 60; // the game rules always advance in steps of this ma
 
 export const FIGHTER = {
   spawnGap: 70, // how far apart teammates start
+  hpScale: 1.8, // every animal's health is its listed hp times this, so fights last longer
+  eatScale: 1.4, // eating heals this much more than a food's listed heal
   radius: 22,
   speedScale: 62, // animal speed x this = pixels per second
   dashTime: 0.18,
@@ -39,12 +41,12 @@ export const FIGHTER = {
 // The marching-ant ring: each radius is one circle; it waits, then shrinks to the next.
 export const RING = {
   radii: [1900, 1250, 850, 560, 340, 180, 70],
-  shrinkTime: 18,
+  shrinkTime: 24,
   closeSpeed: 4, // after the final circle's wait, it keeps closing this many pixels a second, so every match ends
-  firstWait: 30,
-  minWait: 12,
-  baseDps: 3,
-  dpsPerPhase: 2.2,
+  firstWait: 45,
+  minWait: 16,
+  baseDps: 4,
+  dpsPerPhase: 2.8,
   tick: 0.5,
   firstOffset: 0.12, // the first circle's middle can be this share of the field away from the field's middle
   drift: [0.25, 0.95], // each new circle moves this share of the room it has inside the last one
@@ -72,7 +74,9 @@ export const SECRETS = {
   burrowCooldown: 3,
 };
 
-export const VISION = { hiddenSight: 110 };
+// hiddenSight: how close a rival must be to spot you hidden in cover; keep still for stillTime
+// seconds (sneaking) and they must come even closer, stillSight.
+export const VISION = { hiddenSight: 110, stillSight: 55, stillTime: 1 };
 
 // Ultimates fill up to charge: a little every second, and more from dealing and taking damage.
 export const ULT = { charge: 100, perSecond: 1, perDamageDealt: 1, perDamageTaken: 0.5 };
@@ -101,6 +105,9 @@ export const DEFAULT_DIFFICULTY = 'normal';
 // around levelled ground; eye: how high above the ground an animal sees from; uphill/downhill:
 // how much a slope slows or speeds walking (capped by the Max values); highGround: how much higher
 // a thrower must stand to hit highGroundBonus times as hard.
+// Cliffs: raised plateaus (mesas) with sheer rock sides, only climbable up their ramp. mesaHeight:
+// how tall; ramp: the ramp's length; rampHalf: half its width as an angle; foot: the cliff's thickness.
+export const CLIFF = { mesaHeight: [190, 240], radius: [170, 260], ramp: 280, rampHalf: 0.3, foot: 22, below: 30 };
 export const TERRAIN = { cell: 40, rim: 160, pad: 70, eye: 30, uphill: 0.7, uphillMax: 0.35, downhill: 0.5, downhillMax: 0.15, highGround: 40, highGroundBonus: 1.15 };
 
 // Melee foods hold their own against throwers: you move faster holding one, a swing lunges at a
@@ -121,7 +128,7 @@ export const AIRDROP = { fromPhase: 1, height: 900, fall: 70, foods: 2, lure: 13
 // Team modes: knocked down instead of out while a teammate stands. downHp: damage a downed
 // animal can still take; bleed: how fast that drains (per second); crawl: speed while down;
 // time: seconds to revive; reach: how close a reviver must stand; hp: health after a revive.
-export const REVIVE = { downHp: 90, bleed: 3, crawl: 0.3, time: 4, reach: 60, hp: 0.3 };
+export const REVIVE = { downHp: 150, bleed: 3, crawl: 0.3, time: 4, reach: 60, hp: 0.3 };
 
 // Bringing knocked-out teammates back (team modes): kitchens per solo-sized field width (more on bigger
 // ones); cardLife: seconds a dropped lunch card stays good; time: seconds of cooking at a kitchen;
