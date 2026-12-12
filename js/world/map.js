@@ -2,11 +2,11 @@
 // Builds a themed field from a seed: props, cover, walls, secret rooms with a fake
 // wall, and burrow pairs. Also answers questions about it: is this spot free,
 // can A see B, push this animal out of anything solid.
-import { MAP_SIZE, FIGHTER, SECRETS, TERRAIN } from '../core/config.js';
+import { MAP_SIZE, FIGHTER, SECRETS, TERRAIN, CLIFF } from '../core/config.js';
 import { TAU, clamp, distXY, circleHitsRect, closestOnRect, segmentHitsRect } from '../shared/math.js';
 import { THEMES } from './themes.js';
 import { makeBuilding } from './buildings.js';
-import { makeTerrain, hillBetween } from './terrain.js';
+import { makeTerrain, hillBetween, planMesa, mesaEdge, onRamp } from './terrain.js';
 
 const EDGE = 140;
 const SPAWN_CLEARANCE = 70;
@@ -65,6 +65,14 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
   const theme = THEMES[themeId], area = (size / MAP_SIZE) ** 2, more = (n) => Math.round(n * area);
   const map = { size, obstacles: [], walls: [], cover: [], burrows: [], decor: [], rooms: [], buildings: [], reserved: [] };
   map.reserved = spawns.map((p) => ({ x: p.x, y: p.y, c: SPAWN_CLEARANCE }));
+  // cliffs first: raised plateaus with sheer sides, kept clear of buildings and spawn points
+  const mesas = [];
+  for (let i = 0; i < more(theme.terrain?.mesas || 0); i++) {
+    const r = rng.range(...CLIFF.radius), spot = freeSpot(rng, map, r * 1.2 + 60, CLIFF.ramp * 0.6);
+    if (!spot) continue;
+    mesas.push(planMesa(rng, spot.x, spot.y, r));
+    map.reserved.push({ ...spot, c: r * 1.2 + CLIFF.ramp * 0.5 });
+  }
 
   for (let i = 0; i < more(SECRETS.rooms); i++) {
     const spot = freeSpot(rng, map, SECRETS.roomSize * 0.75, 60);
@@ -102,6 +110,24 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
     const puffs = Array.from({ length: 6 }, (_, j) => [Math.cos((j / 6) * TAU) * r * 0.45, Math.sin((j / 6) * TAU) * r * 0.45, r * rng.range(0.45, 0.6)]);
     map.cover.push({ ...spot, r, puffs });
   }
+  // places to hide around the cliffs: tall grass at the foot of the rock and up on top
+  const patch = (x, y, r) => {
+    if (!isClear(map, x, y, r * 0.5)) return;
+    map.cover.push({ x, y, r, puffs: Array.from({ length: 6 }, (_, j) => [Math.cos((j / 6) * TAU) * r * 0.45, Math.sin((j / 6) * TAU) * r * 0.45, r * rng.range(0.45, 0.6)]) });
+  };
+  const keep = map.reserved;
+  map.reserved = []; // the cliffs' own grass may grow on their reserved ground
+  for (const m of mesas) {
+    for (let k = 0; k < 3; k++) {
+      let a = rng.angle();
+      if (onRamp(m, a)) a += Math.PI;
+      const d = mesaEdge(m, a) + CLIFF.foot + 46;
+      patch(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, rng.range(48, 64));
+    }
+    const a = rng.angle(), d = rng.range(0, m.r * 0.45);
+    patch(m.x + Math.cos(a) * d, m.y + Math.sin(a) * d, rng.range(50, 66));
+  }
+  map.reserved = keep;
   for (let i = 0; i < more(SECRETS.burrowPairs); i++) {
     const a = freeSpot(rng, map, 30, 20), b = freeSpot(rng, map, 30, 20);
     if (!a || !b || distXY(a.x, a.y, b.x, b.y) < 700) continue;
@@ -110,7 +136,7 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
   }
   map.decor = Array.from({ length: more(8) }, () => ({
     x: rng.range(200, size - 200), y: rng.range(200, size - 200), w: rng.range(180, 280), h: rng.range(140, 220), angle: rng.range(-0.6, 0.6),
-  }));
+  })).filter((d) => mesas.every((m) => distXY(d.x, d.y, m.x, m.y) > m.r * 1.2 + CLIFF.ramp + 200)); // no picnic mats on a cliff
   // hills last: the ground is levelled under buildings, walls, rooms and mats
   // (buildings come last, and once more with a tight edge, so a neighbour's slope can't tilt them)
   const flats = [
@@ -120,7 +146,7 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
     ...map.buildings.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
     ...map.buildings.map((b) => ({ x: b.x - TERRAIN.cell, y: b.y - TERRAIN.cell, w: b.w + TERRAIN.cell * 2, h: b.h + TERRAIN.cell * 2, pad: 30 })), // every grid point a corner reads from
   ];
-  map.terrain = makeTerrain(rng, theme, size, flats);
+  map.terrain = makeTerrain(rng, theme, size, flats, mesas);
   delete map.reserved;
   return map;
 }
