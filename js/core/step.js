@@ -88,6 +88,7 @@ function updateFighter(world, f, dt, rawIntent) {
   collectLoot(world, f);
   updateSecrets(world, f);
   f.hidden = f.reveal <= 0 && !hasStatus(f, 'stinky') && (hasStatus(f, 'invisible') || inCover(world, f));
+  f.still = f.hidden && !f.moving && f.reveal <= 0 ? (f.still || 0) + dt : 0; // sneaking: keeping still while hidden
 }
 
 /** Team choices, any time: hand the lead to the next teammate, or split off from the team (or rejoin it). */
