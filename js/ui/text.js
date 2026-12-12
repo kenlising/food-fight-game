@@ -59,7 +59,8 @@ export function floatLabel(e, viewerId) {
     case 'skill': return SKILLS[e.skill]?.name ?? null;
     case 'ult': return `${ULTS[e.ult]?.name ?? 'Ultimate'}!`;
     case 'break': return e.id === viewerId ? `${FOODS[e.food].name} gone!` : null;
-    case 'pickup': return e.id === viewerId && e.food ? FOODS[e.food].name : null;
+    case 'pickup': return e.id === viewerId && e.food ? (e.dual ? `Dual ${FOODS[e.food].name.toLowerCase()}!` : FOODS[e.food].name) : null;
+    case 'backstab': return 'Backstab!';
     default: return null;
   }
 }
