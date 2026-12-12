@@ -34,6 +34,8 @@ export function feedLine(world, e, viewerId) {
   if (e.type === 'lead' && mine) return e.id === viewerId ? 'You lead the squad now' : `${nameOf(world, e.id, viewerId)} leads the squad`;
   if (e.type === 'solo' && mine) return `${nameOf(world, e.id, viewerId)} ${e.solo ? 'went solo' : 'rejoined the squad'}`;
   if (e.type === 'landingSpot' && mine) return `${nameOf(world, e.id, viewerId)} picked the landing spot`;
+  if (e.type === 'cardTaken' && mine) return `${nameOf(world, e.id, viewerId)} picked up ${nameOf(world, e.of, viewerId) === 'You' ? 'your' : nameOf(world, e.of, viewerId) + "'s"} lunch card`;
+  if (e.type === 'recalled' && mine) return `${nameOf(world, e.id, viewerId)} ${e.id === viewerId ? 'are' : 'is'} back in the fight!`;
   if (e.type === 'chefArrive') return 'The chef is in! Bring food to upgrade armor';
   if (e.type === 'chefLeave') return 'The chef packed up';
   if (e.type === 'secret' && e.id === viewerId) return e.what === 'burrow' ? 'You found a secret burrow!' : 'You found a secret passage!';
