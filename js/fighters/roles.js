@@ -9,18 +9,18 @@ export const ROLES = {
   },
   tank: {
     name: 'Tank', color: '#7a4fb0', prefers: 'melee',
-    desc: 'Melee hits 15% harder. Takes 40% less knockback and half as long dizzy.',
-    meleeDamage: 1.15, knockbackTaken: 0.6, stunTaken: 0.5,
+    desc: 'Melee hits 10% harder. Takes 25% less knockback and half as long dizzy.',
+    meleeDamage: 1.1, knockbackTaken: 0.75, stunTaken: 0.5,
   },
   scout: {
     name: 'Scout', color: '#1f86c4', prefers: null,
-    desc: 'Moves 6% faster, dash recharges 35% faster, spots hidden animals from twice as far, and sees nearby rivals on the minimap.',
-    moveSpeed: 1.06, dashCooldown: 0.65, hiddenSight: 2, radar: 900,
+    desc: 'Moves 10% faster, dash recharges 35% faster, spots hidden animals from twice as far, and sees nearby rivals on the minimap.',
+    moveSpeed: 1.1, dashCooldown: 0.65, hiddenSight: 2, radar: 900,
   },
   support: {
     name: 'Support', color: '#3f9a4a', prefers: 'support',
-    desc: 'Support food effects last 50% longer and each support item gets 50% more uses. Eating heals 15% more.',
-    supportTime: 1.5, supportWear: 1 / 1.5, eatHeal: 1.15,
+    desc: 'Support food effects last 50% longer and each support item gets 50% more uses. Eating heals 30% more.',
+    supportTime: 1.5, supportWear: 1 / 1.5, eatHeal: 1.3,
   },
 };
 export const ROLE_IDS = Object.keys(ROLES);
