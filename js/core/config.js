@@ -12,7 +12,7 @@ export const MODES = {
   trio: { label: '3 vs 3', teams: 2, teamSize: 3, scale: 1.9 },
   quad: { label: '4 vs 4', teams: 2, teamSize: 4, scale: 2 },
   five: { label: '5 vs 5', teams: 2, teamSize: 5, scale: 2.2 },
-  squads: { label: 'Squads: 12 teams of 5', teams: 12, teamSize: 5, scale: 3.6 },
+  squads: { label: 'Squads', teams: 12, teamSize: 5, scale: 3.6 },
 };
 export const DEFAULT_MODE = 'solo';
 /** A team mode's field is this many pixels across. */
@@ -41,13 +41,14 @@ export const FIGHTER = {
 // The marching-ant ring: each radius is one circle; it waits, then shrinks to the next.
 export const RING = {
   radii: [1900, 1250, 850, 560, 340, 180, 70],
-  shrinkTime: 24,
+  shrinkTime: 20,
   timeGrowth: 0.6, // on a bigger field the waits and shrinks take longer, by (field scale) to this power
   closeSpeed: 4, // after the final circle's wait, it keeps closing this many pixels a second, so every match ends
-  firstWait: 45,
-  minWait: 16,
-  baseDps: 4,
-  dpsPerPhase: 2.8,
+  firstWait: 30,
+  waitDrop: 6, // each wait after the first is this many seconds shorter, so the ring speeds up as the match goes on
+  minWait: 10,
+  baseDps: 5, // the ants' bite (health a second), times FIGHTER.hpScale so it keeps up with the bigger health pools
+  dpsPerPhase: 4,
   tick: 0.5,
   firstOffset: 0.12, // the first circle's middle can be this share of the field away from the field's middle
   drift: [0.25, 0.95], // each new circle moves this share of the room it has inside the last one
@@ -80,7 +81,8 @@ export const SECRETS = {
 export const VISION = { hiddenSight: 110, stillSight: 55, stillTime: 1 };
 
 // Ultimates fill up to charge: a little every second, and more from dealing and taking damage.
-export const ULT = { charge: 100, perSecond: 1, perDamageDealt: 1, perDamageTaken: 0.5 };
+// perDamage*: per point of damage; with health scaled up (FIGHTER.hpScale) fights deal more damage, so these are smaller
+export const ULT = { charge: 100, perSecond: 0.6, perDamageDealt: 0.4, perDamageTaken: 0.2 };
 
 // Armor on the ground: how many at the start, the most at once, the chance a respawn
 // is armor, and the chance a piece is already level 2.
@@ -117,7 +119,7 @@ export const TERRAIN = { cell: 40, rim: 160, pad: 70, eye: 30, uphill: 0.7, uphi
 // Melee foods hold their own against throwers: you move faster holding one, a swing lunges at a
 // rival just out of reach (lunge: extra reach in pixels; lungeArc: extra aim leeway), and a swing
 // knocks flying food back the way it came (deflect: true).
-export const MELEE = { speed: 1.14, lunge: 120, lungeArc: 0.35, deflect: true, graze: 6 }; // graze: extra hit leeway for thrown food (px)
+export const MELEE = { speed: 1.14, lunge: 100, lungeArc: 0.35, deflect: true, graze: 6 }; // graze: extra hit leeway for thrown food (px)
 // Dual wielding: two of the same melee food, one in each paw. A hit-and-run assassin's kit to close
 // the gap on ranged food: quicker swings (cooldown), a longer lunge (px), quicker feet (speed), a burst
 // of speed after a hit to get away (dashAfterHit seconds), and extra damage hitting a rival from
