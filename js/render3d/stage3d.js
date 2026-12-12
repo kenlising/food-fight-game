@@ -21,6 +21,28 @@ export const STAGES = {
 };
 
 export const WALL_HEIGHT = 34;
+
+// How much taller than their footprint suggests things are drawn, so the animals (who are about as
+// big as a real carabao next to them) look the right size beside houses and trees. Footprints, and so
+// the rules, don't change; only heights do.
+export const TALL = { building: 1.6, palm: 1.8, pine: 1.7, tree: 1.6, mangrove: 1.6, mossy: 1.6, hut: 1.4, hill: 1.5, lighthouse: 1.8 };
+
+/**
+ * Stretches parts upward by k from the ground (y = 0): heights and upright lengths grow, while
+ * sideways parts (palm fronds, beams) keep their size and just move up with the rest.
+ */
+export function stretchY(parts, k = 1) {
+  if (k === 1) return parts;
+  return parts.map((q) => {
+    const at = q.at && [q.at[0], q.at[1] * k, q.at[2]], size = q.size && [...q.size];
+    if (q.path) return { ...q, path: q.path.map(([x, y, z]) => [x, y * k, z]) };
+    if (size) {
+      const upright = !q.dir || Math.abs(q.dir[1]) / (Math.hypot(...q.dir) || 1) > 0.7;
+      if (upright && (q.shape === 'ball' || q.shape === 'box' || q.shape === 'pyramid' || q.shape === 'cyl' || q.shape === 'cone')) size[1] *= k;
+    }
+    return { ...q, at, size };
+  });
+}
 const P = (shape, at, size, color, more = {}) => ({ shape, at, size, color, ...more });
 const leanOf = (o) => ((o.x * 7 + o.y * 13) % 100) / 100 - 0.5; // a steady random lean per tree
 
@@ -173,8 +195,12 @@ const SOLIDS = {
 
 /** One prop: { solid: parts that never change, canopy: parts that fade when you stand under them }. */
 export function propParts(o, p) {
-  if (o.shape === 'tree') return (TREES[p.look] || TREES.tree)(o, p);
-  return { solid: (SOLIDS[p.look] || SOLIDS[o.shape] || SOLIDS.round)(o, p), canopy: [] };
+  const k = TALL[p.look || (o.shape === 'tree' ? 'tree' : '')] || 1;
+  if (o.shape === 'tree') {
+    const { solid, canopy } = (TREES[p.look] || TREES.tree)(o, p);
+    return { solid: stretchY(solid, k), canopy: stretchY(canopy, k) };
+  }
+  return { solid: stretchY((SOLIDS[p.look] || SOLIDS[o.shape] || SOLIDS.round)(o, p), k), canopy: [] };
 }
 
 /** A wall: a solid block with posts along its top (bamboo poles, or stones on terrace walls). */
@@ -327,7 +353,8 @@ const townHouse = (x, z, w, d) => [
 /** The scenery outside a field size across, always the same for the same theme and size. */
 export function sceneryParts(themeId, theme, size = MAP_SIZE) {
   const stage = STAGES[themeId] || STAGES.chocolate;
-  return (SCENERY[stage.scenery] || (() => []))(theme, createRng(themeId.length * 977 + 13), size);
+  const parts = (SCENERY[stage.scenery] || (() => []))(theme, createRng(themeId.length * 977 + 13), size);
+  return stage.scenery === 'coconuts' || stage.scenery === 'islands' ? stretchY(parts, TALL.palm) : parts; // palms out there are as tall as palms in here
 }
 
 
