@@ -115,6 +115,7 @@ export function updateAir(world, f, intent, dt) {
   f.air.z -= DROP.fall * dt;
   if (f.air.z > 0) return;
   f.air = null;
+  f.glide = null;
   emit(world, 'touchdown', { id: f.id, x: f.x, y: f.y });
 }
 
