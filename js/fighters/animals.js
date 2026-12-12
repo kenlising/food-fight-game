@@ -28,6 +28,22 @@ export const ANIMALS = [
     body: '#8e8672', belly: '#b8ae96', accent: '#5e5646', ear: 'membrane', face: 'colugo' },
   { id: 'hornbill', role: 'support', name: 'Hornbill', skill: 'clockcall', ult: 'sealednest', hp: 150, speed: 3.25,
     body: '#c47a44', belly: '#e0a070', accent: '#e8382a', ear: 'none', face: 'hornbill' },
+  { id: 'flyingfox', role: 'support', name: 'Flying fox', skill: 'figdrop', ult: 'colonyroost', hp: 160, speed: 3.3,
+    body: '#3a2c28', belly: '#5e4a40', accent: '#e2b448', ear: 'batears', face: 'foxbat' },
+  { id: 'leopardcat', role: 'assault', name: 'Leopard cat', skill: 'pounce', ult: 'nightprowl', hp: 150, speed: 3.55,
+    body: '#c9a062', belly: '#f4ead2', accent: '#3a2a1e', ear: 'catears', face: 'cat' },
+  { id: 'hawksbill', role: 'tank', name: 'Hawksbill', skill: 'tidewave', ult: 'homebeach', hp: 225, speed: 2.9,
+    body: '#9a9a5a', belly: '#efe2b0', accent: '#d89a3a', ear: 'none', face: 'turtle' },
+  { id: 'pheasant', role: 'scout', name: 'Peacock-pheasant', skill: 'forestdash', ult: 'taildisplay', hp: 155, speed: 3.9,
+    body: '#2e2e38', belly: '#4a4440', accent: '#34b0a4', ear: 'peacrest', face: 'pheasant' },
+  { id: 'dove', role: 'support', name: 'Bleeding-heart', skill: 'gentlecoo', ult: 'groundcover', hp: 150, speed: 3.35,
+    body: '#6e7886', belly: '#f4f0ea', accent: '#d8302a', ear: 'none', face: 'dove' },
+  { id: 'junglefowl', role: 'assault', name: 'Junglefowl', skill: 'spurkick', ult: 'dawncrow', hp: 145, speed: 3.5,
+    body: '#c8541e', belly: '#1e3a30', accent: '#d82424', ear: 'comb', face: 'rooster' },
+  { id: 'dugong', role: 'tank', name: 'Dugong', skill: 'seagrass', ult: 'bodyslam', hp: 240, speed: 2.8,
+    body: '#9a98a0', belly: '#cac6c2', accent: '#6a6a72', ear: 'none', face: 'dugong' },
+  { id: 'spotdeer', role: 'scout', name: 'Spotted deer', skill: 'bound', ult: 'herdrun', hp: 160, speed: 3.9,
+    body: '#6a4a32', belly: '#ecdcc4', accent: '#f4ead6', ear: 'tall', face: 'spotdeer' },
 ];
 
 export const animalById = (id) => ANIMALS.find((a) => a.id === id);
