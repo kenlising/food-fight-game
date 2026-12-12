@@ -13,6 +13,7 @@ import { createRing } from '../world/ring.js';
 import { createChef } from '../world/chef.js';
 import { THEMES, THEME_IDS } from '../world/themes.js';
 import { planDrop, planLandings, board } from '../world/drop.js';
+import { placeKitchens } from '../world/recovery.js';
 
 const validAnimal = (i) => (Number.isInteger(i) && i >= 0 && i < ANIMALS.length ? i : 0);
 
@@ -42,9 +43,10 @@ export function createWorld({ seed = 1, theme = 'random', humans = [], difficult
     ...generateMap(rng, themeId, spots, size),
     ring: createRing(rng, size),
     chef: createChef(),
-    fighters: [], shots: [], loot: [], hazards: [], events: [], airdrops: [], pings: [], drop: null,
+    fighters: [], shots: [], loot: [], hazards: [], events: [], airdrops: [], pings: [], cards: [], kitchens: [], drop: null,
     time: 0, lootTimer: 0, nextId: 1, aliveCount: 0, teams: rules.teams, teamsAlive: rules.teams, over: false, winner: -1, winnerTeam: -1,
   };
+  world.kitchens = placeKitchens(rng, world, rules.teamSize > 1);
   seedLoot(world);
 
   // In a solo match every animal is different; in team modes each team is, but teams can share animals.
@@ -71,7 +73,7 @@ export function createWorld({ seed = 1, theme = 'random', humans = [], difficult
     return { leader: (members.find((f) => f.human) || members[0]).id, spot: null, plan: null };
   });
   if (drop) {
-    world.drop = planDrop(rng, size);
+    world.drop = planDrop(rng, size, world.ring);
     // every team has its own landing area, spread out; a team jumps together when its leader does
     const spots = planLandings(rng, world.drop, size, rules.teams);
     world.squads.forEach((s, team) => (s.plan = spots[team]));
