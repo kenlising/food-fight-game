@@ -90,6 +90,15 @@ const LOOKS = {
       ],
     };
   },
+  bahaynabato(b, walls) { // Vigan's stone house: a stone ground floor, a wooden upper floor with capiz shell windows, a clay tile roof
+    const solid = walls.flatMap((w) => wallBlock(w, 56, '#e8dcc4', { band: '#a8583a', rail: '#6b4423' }));
+    const cx = b.x + b.w / 2, cz = b.y + b.h / 2;
+    return { solid, roof: [
+      P('box', [cx, 80, cz], [b.w + 16, 44, b.h + 16], '#7a4a2a'),
+      ...[-0.3, 0, 0.3].flatMap((k) => [-1, 1].map((s) => P('box', [cx + k * b.w, 82, cz + s * (b.h / 2 + 8.5)], [b.w * 0.18, 24, 1.5], '#f4ecd8', { line: false }))),
+      ...hipRoof(cx, cz, b.w + 16, b.h + 16, 102, 60, 12, '#b0482e'),
+    ] };
+  },
   granary(b, walls, posts) { // a rice granary: a smaller Ifugao house for storing rice
     return LOOKS.bale(b, walls, posts, true);
   },
@@ -131,4 +140,29 @@ export function buildingParts(b, walls, posts) {
   const look = LOOKS[b.kind];
   if (b.kind === 'banca') return look([walls[0] || b], walls);
   return look ? look(b, walls, posts) : { solid: walls.flatMap((w) => wallBlock(w, 50, '#c9a05a')), roof: [] };
+}
+
+/** A Recovery Kitchen: a little roadside stall with a big pot on the fire and an orange flag. */
+export function kitchenParts() {
+  return [
+    P('cyl', [0, 0, 0], [46, 4], '#8a7a6a'),
+    ...[[-30, -24], [30, -24], [-30, 24], [30, 24]].map(([x, z]) => P('cyl', [x, 0, z], [3, 70], '#8a6038')),
+    P('box', [0, 74, 0], [86, 6, 72], '#d8322a'),
+    P('box', [0, 80, 0], [70, 6, 56], '#ffffff', { line: false }),
+    P('cyl', [0, 4, 0], [20, 6], '#5a4a40'), // the fire pit
+    P('ball', [0, 14, 0], [24, 18, 24], '#3a3a3a'), // the pot
+    P('cyl', [0, 26, 0], [22, 3], '#5a5a5a', { line: false }),
+    ...[-10, 0, 10].map((x) => P('ball', [x, 8, 22], [6, 6, 6], '#ff8a3a', { line: false })), // flames
+    P('cyl', [36, 0, -30], [2, 120], '#6b4423', { line: false }),
+    P('box', [48, 108, -30], [24, 16, 2], '#ff8a3a', { line: false }),
+  ];
+}
+
+/** A fallen teammate's lunch card: a little standing card with a coloured band (sized for one 24 tall). */
+export function cardParts() {
+  return [
+    P('box', [0, 12, 0], [18, 24, 2], '#ffffff'),
+    P('box', [0, 20, 0], [18.5, 5, 2.5], '#4aa8ff', { line: false }),
+    P('box', [0, 9, 0], [10, 2, 2.5], '#e2b26a', { line: false }),
+  ];
 }
