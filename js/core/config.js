@@ -46,6 +46,8 @@ export const RING = {
   baseDps: 3,
   dpsPerPhase: 2.2,
   tick: 0.5,
+  firstOffset: 0.12, // the first circle's middle can be this share of the field away from the field's middle
+  drift: [0.25, 0.95], // each new circle moves this share of the room it has inside the last one
 };
 
 export const LOOT = {
@@ -95,11 +97,22 @@ export const DIFFICULTY = {
 };
 export const DEFAULT_DIFFICULTY = 'normal';
 
+// Hills (see world/terrain.js). cell: pixels between height points; rim: flat border; pad: slope
+// around levelled ground; eye: how high above the ground an animal sees from; uphill/downhill:
+// how much a slope slows or speeds walking (capped by the Max values); highGround: how much higher
+// a thrower must stand to hit highGroundBonus times as hard.
+export const TERRAIN = { cell: 40, rim: 160, pad: 70, eye: 30, uphill: 0.7, uphillMax: 0.35, downhill: 0.5, downhillMax: 0.15, highGround: 40, highGroundBonus: 1.15 };
+
+// Melee foods hold their own against throwers: you move faster holding one, a swing lunges at a
+// rival just out of reach (lunge: extra reach in pixels; lungeArc: extra aim leeway), and a swing
+// knocks flying food back the way it came (deflect: true).
+export const MELEE = { speed: 1.14, lunge: 120, lungeArc: 0.35, deflect: true, graze: 6 }; // graze: extra hit leeway for thrown food (px)
+
 // The drop-in: everyone rides the Fiesta Balloon across the field, jumps, and glides down.
 // height: how high the balloon flies; speed: how fast it crosses (px/s); fall: how fast a glider
 // sinks; glideSpeed: sideways gliding speed as a share of running speed. CPU teams spread their
 // landing spots out over the field (see world/drop.js), so the first fights take a while.
-export const DROP = { height: 600, speed: 230, fall: 80, glideSpeed: 1.7 };
+export const DROP = { height: 600, speed: 230, fall: 80, glideSpeed: 1.7, edge: 120 }; // edge: no jumping this close to the field's edge
 
 // The chef's air deliveries: from this ring phase on, one crate per phase floats down into the
 // next circle carrying best-quality food and top armor. lure: how far CPUs will go for one.
@@ -109,6 +122,11 @@ export const AIRDROP = { fromPhase: 1, height: 900, fall: 70, foods: 2, lure: 13
 // animal can still take; bleed: how fast that drains (per second); crawl: speed while down;
 // time: seconds to revive; reach: how close a reviver must stand; hp: health after a revive.
 export const REVIVE = { downHp: 90, bleed: 3, crawl: 0.3, time: 4, reach: 60, hp: 0.3 };
+
+// Bringing knocked-out teammates back (team modes): kitchens per solo-sized field width (more on bigger
+// ones); cardLife: seconds a dropped lunch card stays good; time: seconds of cooking at a kitchen;
+// hp: health share on coming back; height: how high they glide in from.
+export const RECOVER = { kitchens: 3, cardLife: 90, reach: 60, time: 5, hp: 0.5, height: 360 };
 
 // Pings: marks for your team. life: seconds a ping lasts; max: pings one animal can have up.
 export const PING = { life: 12, max: 3, reach: 90 };
