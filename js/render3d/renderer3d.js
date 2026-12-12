@@ -20,7 +20,7 @@ import { createKit } from './kit3d.js';
 import { animalSpec } from './animals3d.js';
 import { createRig, isBlinking, facingFor } from './rig3d.js';
 import { chefSpec, STEAM_FROM } from './chef3d.js';
-import { STAGES, propParts, wallParts, coverParts, edgeParts, sceneryParts } from './stage3d.js';
+import { STAGES, propParts, wallParts, coverParts, edgeParts, sceneryParts, cliffParts } from './stage3d.js';
 import { buildingParts, kitchenParts, cardParts } from './buildings3d.js';
 import { heightAt } from '../world/terrain.js';
 import { insideBuilding, roofOver } from '../world/buildings.js';
@@ -63,6 +63,14 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   let dpr = 1, width = 800, height = 600, lastCam = null;
   // ---- the ground's hills: everything on the field stands on the ground height under it ----
   let here = null; // the world being drawn
+  // where the compass sits, set by the page's layout (css/style.css: --compass-top, --compass-width)
+  const layout = { compassTop: 84, compassWidth: 0.5 };
+  const readLayout = () => {
+    if (typeof getComputedStyle !== 'function') return;
+    const css = getComputedStyle(document.documentElement);
+    layout.compassTop = parseFloat(css.getPropertyValue('--compass-top')) || 84;
+    layout.compassWidth = parseFloat(css.getPropertyValue('--compass-width')) || 0.5;
+  };
   const gy = (x, z) => (here?.terrain ? heightAt(here.terrain, x, z) : 0);
   const UP = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
   /** Which way the ground faces at a point (for laying flat things on a slope). */
@@ -293,6 +301,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
 
     const decorMat = new THREE.MeshLambertMaterial({ map: repeating(decorPicture(world.theme, theme).clone(), 1) });
     const solid = [...edgeParts(theme.edge, size), ...sceneryParts(world.theme, theme, size)];
+    for (const m of world.terrain?.mesas || []) solid.push(...cliffParts(m, theme.terrain?.cliff || '#8a8070', gy));
     for (const d of world.decor) {
       solid.push({ shape: 'box', at: [d.x, gy(d.x, d.y) + 0.6, d.y], size: [d.w, 1, d.h], dir: [0, 1, 0], normal: [-Math.sin(d.angle), 0, Math.cos(d.angle)], material: decorMat, line: false, uvScale: [d.w / 36, d.h / 36] });
     }
@@ -768,7 +777,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
    * your team's pings, air deliveries and the next safe circle.
    */
   function drawCompass(c, world, observer, yaw, myTeam) {
-    const cx = width / 2, top = 84, half = Math.min(COMPASS.width, width * 0.7) / 2, k = half / (COMPASS.span / 2);
+    const cx = width / 2, top = layout.compassTop, half = Math.min(COMPASS.width, width * layout.compassWidth) / 2, k = half / (COMPASS.span / 2);
     const at = (bearing) => angleDiff(bearing, yaw) * k;
     c.fillStyle = 'rgba(42,26,20,.55)';
     c.fillRect(cx - half, top - 14, half * 2, 26);
@@ -812,7 +821,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       if (pg.team !== myTeam) continue;
       const p = project(pg.x, gy(pg.x, pg.y) + 150, pg.y);
       if (!p) continue;
-      const [color, label] = PING_LOOK[pg.kind], x = Math.max(30, Math.min(width - 30, p.x)), y = Math.max(90, Math.min(height - 120, p.y));
+      const [color, label] = PING_LOOK[pg.kind], x = Math.max(30, Math.min(width - 30, p.x)), y = Math.max(layout.compassTop + 56, Math.min(height - 120, p.y));
       c.globalAlpha = Math.min(1, pg.life);
       c.fillStyle = color;
       c.strokeStyle = '#2a1a14';
@@ -941,6 +950,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   return {
     kind: '3d',
     resize(w, h, ratio) {
+      readLayout();
       [width, height, dpr] = [w, h, ratio];
       gl.setPixelRatio(ratio);
       gl.setSize(w, h, false);
