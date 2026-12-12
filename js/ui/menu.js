@@ -63,9 +63,10 @@ export function buildRoster(tabs, container, detail, { selected, filter }, { onP
     const a = ANIMALS[pick], sk = SKILLS[a.skill], u = ULTS[a.ult], info = ENCYCLOPEDIA[a.id];
     detail.replaceChildren(
       el('span', { class: 'info-title' }, [el('b', { text: info.title }), ` (${info.local}) `, roleBadge(a.role)]),
+      el('span', { class: 'info-line st', text: `${maxHpOf(a)} HP · speed ${a.speed}` }),
       el('span', { class: 'info-line' }, [el('b', { text: `Skill: ${sk.name}. ` }), sk.desc]),
       el('span', { class: 'info-line' }, [el('b', { text: `Ultimate: ${u.name}. ` }), u.desc]),
-      el('span', { class: 'info-line' }, [el('b', { text: `${ROLES[a.role].name}: ` }), ROLES[a.role].desc]),
+      el('span', { class: 'info-line role-line' }, [el('b', { text: `${ROLES[a.role].name}: ` }), ROLES[a.role].desc]),
       el('span', { class: 'info-line fact' }, [el('b', { text: 'Did you know? ' }), info.facts[0]]),
     );
   };
@@ -77,13 +78,11 @@ export function buildRoster(tabs, container, detail, { selected, filter }, { onP
         iconCanvas(60, (c, sz) => drawAnimal(c, a, sz / 2, sz * 0.56, sz * 0.3, Math.PI / 2)),
         el('b', { text: a.name }),
         roleBadge(a.role),
-        el('small', { text: SKILLS[a.skill].name }),
-        el('span', { class: 'st', text: `${maxHpOf(a)} HP · speed ${a.speed}` }),
       ]);
     });
     const label = filter === 'all' ? 'Random animal' : `Random ${ROLES[filter].name.toLowerCase()}`;
     const random = el('button', { type: 'button', class: 'pick random', onclick: () => choose(RANDOM), ondblclick: onStart }, [
-      iconCanvas(40, drawDie), el('b', { text: label }), el('small', { text: 'A surprise every match' }),
+      iconCanvas(60, drawDie), el('b', { text: label }),
     ]);
     const all = [...buttons, random], keys = [...ids, RANDOM];
     container.replaceChildren(...all);
@@ -115,6 +114,22 @@ export function buildChoice(container, options, selected, onPick) {
   });
   container.replaceChildren(...buttons);
   markPressed(buttons, Math.max(0, options.findIndex((o) => o.id === selected)));
+}
+
+/** Fills a dropdown. options: [{ id, label }] */
+export function buildSelect(select, options, selected, onPick) {
+  select.replaceChildren(...options.map((o) => el('option', { value: o.id, text: o.label })));
+  select.value = selected;
+  select.onchange = () => onPick(select.value);
+}
+
+/** Tabs that show one panel at a time. tabs: buttons with data-view naming the panel each one shows. */
+export function wireTabs(tabs) {
+  const show = (tab) => tabs.forEach((t) => {
+    t.setAttribute('aria-selected', String(t === tab));
+    document.getElementById(t.dataset.view).hidden = t !== tab;
+  });
+  tabs.forEach((t) => t.addEventListener('click', () => show(t)));
 }
 
 export function foodStats(f) {
