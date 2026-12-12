@@ -40,7 +40,7 @@ export const STICK = { radius: 56, deadzone: 10, aimDeadzone: 16 };
 
 export function createControls({ surface, isPlaying, onPause, onMute, onTouchMode }) {
   const keys = new Set(), mouse = { x: 0, y: 0, down: false }, sticks = { move: null, aim: null };
-  let pressed = {}, slot = -1, touchMode = false, view = 'top', fireHeld = false;
+  let pressed = {}, slot = -1, touchMode = matchMedia('(pointer: coarse)').matches, view = 'top', fireHeld = false;
   const look = { yaw: 0, pitch: 0, held: 0 }; // held: how long a turn key has been down
   const pov = () => view !== 'top';
   const locked = () => document.pointerLockElement === surface;
@@ -77,7 +77,7 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
 
   surface.addEventListener('mousemove', (e) => {
     Object.assign(mouse, local(e));
-    setTouch(false);
+    if (!e.sourceCapabilities?.firesTouchEvents) setTouch(false); // phones send a pretend mouse move after a tap
     if (pov() && locked()) {
       look.yaw += e.movementX * LOOK.mouse;
       look.pitch = clamp(look.pitch - e.movementY * LOOK.mouse, ...LOOK.pitch);
