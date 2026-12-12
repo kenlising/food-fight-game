@@ -88,7 +88,7 @@ export function createBrain(rng, level) {
 
 /** Can f spot t from distance d? (Hidden animals only show up close.) */
 function canSpot(world, f, t, d, sight) {
-  const reach = t.hidden && !hasStatus(f, 'keen') ? VISION.hiddenSight * roleMul(f, 'hiddenSight') : sight;
+  const reach = t.hidden && !hasStatus(f, 'keen') ? (t.still >= VISION.stillTime ? VISION.stillSight : VISION.hiddenSight) * roleMul(f, 'hiddenSight') : sight;
   return d < reach && lineOfSight(world, f.x, f.y, t.x, t.y);
 }
 
