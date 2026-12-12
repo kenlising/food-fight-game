@@ -6,6 +6,7 @@
 import { MAP_SIZE } from '../core/config.js';
 import { createRng } from '../shared/random.js';
 import { mixHex, shadeHex } from '../shared/color.js';
+import { mesaEdge, onRamp, mesaHeight } from '../world/terrain.js';
 
 export const STAGES = {
   chocolate: { sky: '#bfe6ff', fog: '#cfe7c4', hemi: ['#e8f6ff', '#6b8a3c'], sun: '#fff2d2', scenery: 'hills' },
@@ -14,6 +15,9 @@ export const STAGES = {
   mayon: { sky: '#d8d4d0', fog: '#c9c0b8', hemi: ['#f2eee8', '#5a4a40'], sun: '#ffe6c8', scenery: 'volcano' },
   elnido: { sky: '#b8ecff', fog: '#c0ecea', hemi: ['#effbff', '#5a7a4a'], sun: '#fff6dc', scenery: 'karsts' },
   vigan: { sky: '#cfe6f4', fog: '#d8d4c4', hemi: ['#f4f0e8', '#7a6a4a'], sun: '#ffe8c8', scenery: 'town' },
+  batanes: { sky: '#a8d8f4', fog: '#c4dcd8', hemi: ['#eef8ff', '#5a8a3c'], sun: '#fff4dc', scenery: 'cliffs' },
+  siargao: { sky: '#b4ecff', fog: '#c4ecea', hemi: ['#f0fbff', '#a8b07a'], sun: '#fff8e2', scenery: 'coconuts' },
+  apo: { sky: '#c8dce4', fog: '#b8ccc0', hemi: ['#eaf2f4', '#3f5a34'], sun: '#fff0d8', scenery: 'mountains' },
 };
 
 export const WALL_HEIGHT = 34;
@@ -38,6 +42,24 @@ const TREES = {
   pine(o, p) {
     const solid = [P('cyl', [o.x, 0, o.y], [o.c * 0.4, 40], p.base)];
     const canopy = [[0.95, 30, 50], [0.75, 58, 44], [0.5, 84, 38]].map(([k, y, h], i) => P('cone', [o.x, y, o.y], [o.r * k, h], i % 2 ? p.light : p.top));
+    return { solid, canopy };
+  },
+  mangrove(o, p) { // a trunk standing up on arching stilt roots, under a dark leafy crown
+    const solid = [P('cyl', [o.x, 16, o.y], [o.c * 0.4, 40], p.base)];
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26 + o.x * 0.01, rx = Math.cos(a) * o.c * 1.1, rz = Math.sin(a) * o.c * 1.1;
+      solid.push(P('cyl', [o.x + rx, 0, o.y + rz], [2.5, Math.hypot(rx, 22, rz)], p.base, { dir: [-rx, 22, -rz], line: false }));
+    }
+    const canopy = [P('ball', [o.x, 62, o.y], [o.r * 0.9, o.r * 0.5, o.r * 0.9], p.top), P('ball', [o.x - o.r * 0.3, 74, o.y + o.r * 0.2], [o.r * 0.5, o.r * 0.32, o.r * 0.5], p.light)];
+    return { solid, canopy };
+  },
+  mossy(o, p) { // a gnarled cloud-forest tree, furry with moss, with moss hanging from its branches
+    const solid = [P('cyl', [o.x, 0, o.y], [o.c * 0.5, 56], p.base), P('ball', [o.x, 22, o.y + o.c * 0.35], [o.c * 0.42, 14, o.c * 0.3], p.light, { line: false })];
+    const canopy = [
+      P('ball', [o.x, 70, o.y], [o.r * 0.9, o.r * 0.55, o.r * 0.9], p.top),
+      P('ball', [o.x + o.r * 0.3, 86, o.y - o.r * 0.2], [o.r * 0.5, o.r * 0.35, o.r * 0.5], p.light),
+      ...[0, 1, 2, 3, 4].map((i) => { const a = i * 1.26 + 0.4; return P('cone', [o.x + Math.cos(a) * o.r * 0.7, 58, o.y + Math.sin(a) * o.r * 0.7], [6, 24], p.light, { dir: [0, -1, 0], line: false }); }),
+    ];
     return { solid, canopy };
   },
   tree(o, p) {
@@ -103,6 +125,41 @@ const SOLIDS = {
     }
     return out;
   },
+  lighthouse(o, p) { // a tall white stone lighthouse on the hills, like Basco's
+    const c = o.c;
+    return [
+      P('cyl', [o.x, 0, o.y], [c, c * 4], p.base),
+      ...[1.2, 2.6].map((k) => P('cyl', [o.x, c * k, o.y], [c * 1.03, c * 0.35], shadeHex(p.base, 0.88), { line: false })),
+      P('cyl', [o.x, c * 4, o.y], [c * 1.15, c * 0.15], p.top),
+      P('cyl', [o.x, c * 4.15, o.y], [c * 0.62, c * 0.7], '#fff4b8'),
+      P('cone', [o.x, c * 4.85, o.y], [c * 0.8, c * 0.7], p.top),
+    ];
+  },
+  cow(o, p) { // a brown cow grazing on the hillside
+    const c = o.c, out = [
+      P('ball', [o.x, c * 1.1, o.y], [c * 1.2, c * 0.72, c * 0.8], p.base),
+      P('ball', [o.x + c * 1.1, c * 1.35, o.y], [c * 0.5, c * 0.46, c * 0.44], p.base),
+      P('ball', [o.x + c * 1.48, c * 1.22, o.y], [c * 0.24, c * 0.22, c * 0.3], p.top, { line: false }),
+      P('ball', [o.x - c * 0.2, c * 1.55, o.y + c * 0.35], [c * 0.42, c * 0.2, c * 0.3], '#f4f0e8', { line: false }),
+      ...[-1, 1].map((s) => P('cone', [o.x + c * 1.12, c * 1.7, o.y + s * c * 0.24], [c * 0.07, c * 0.25], '#e8e0cc', { dir: [0, 1, s * 0.8], line: false })),
+    ];
+    for (const sx of [-0.7, 0.7]) for (const sz of [-0.42, 0.42]) out.push(P('cyl', [o.x + sx * c, 0, o.y + sz * c], [c * 0.16, c * 0.62], shadeHex(p.base, 0.8)));
+    return out;
+  },
+  vent(o, p) { // a sulfur vent: a yellow crusted mound with steam puffing out
+    const c = o.c;
+    return [
+      P('ball', [o.x, 0, o.y], [c, c * 0.5, c], p.base),
+      P('ball', [o.x + c * 0.3, c * 0.25, o.y - c * 0.2], [c * 0.45, c * 0.3, c * 0.45], p.top, { line: false }),
+      P('cyl', [o.x, c * 0.38, o.y], [c * 0.35, c * 0.14], '#5a5040', { line: false }),
+      ...[[-0.2, 0.9, 0.16], [0.15, 1.5, 0.12], [-0.05, 2.1, 0.09]].map(([dx, y, r]) => P('ball', [o.x + dx * c, c * y, o.y + dx * c * 0.5], [c * r, c * 0.42, c * r], '#eef0ea', { line: false })), // thin wisps of steam
+    ];
+  },
+  surfboards(o, p) { // a rack of colourful surfboards
+    const c = o.c, out = [P('box', [o.x, c * 0.15, o.y], [c * 2, c * 0.3, c * 0.8], p.base), P('box', [o.x, c * 1.5, o.y - c * 0.22], [c * 2.1, c * 0.12, c * 0.12], p.base)];
+    ['#e8503a', '#2f9fd8', '#f2c94c', '#4cc38a'].forEach((col, i) => out.push(P('ball', [o.x - c * 0.75 + i * c * 0.5, c * 1.15, o.y], [c * 0.2, c * 1.05, c * 0.08], col)));
+    return out;
+  },
   round(o, p) {
     return [
       P('ball', [o.x, o.c * 0.2, o.y], [o.c, o.c * 0.8, o.c], p.base),
@@ -128,6 +185,36 @@ export function wallParts(w, wall) {
   for (let i = 0; i < n; i++) {
     const k = (i + 0.5) / n, x = across ? w.x + w.w * k : w.x + w.w / 2, z = across ? w.y + w.h / 2 : w.y + w.h * k;
     out.push(P('cyl', [x, WALL_HEIGHT - 4, z], [Math.min(w.w, w.h) * 0.38, 8 + (i % 2) * 3], wall.top, { line: false }));
+  }
+  return out;
+}
+
+/**
+ * A plateau's rock cliffs: slabs of rock all round its edge (but not across its ramp), more down
+ * both sides of the ramp, and a few fallen boulders at the foot. gy(x, z) reads the ground height.
+ */
+export function cliffParts(m, color, gy, foot = 22) {
+  const out = [], n = Math.max(12, Math.round((Math.PI * 2 * m.r) / 46)), dark = shadeHex(color, 0.86), light = shadeHex(color, 1.08);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    if (onRamp(m, a)) continue;
+    const e = mesaEdge(m, a), x = m.x + Math.cos(a) * (e - 12), z = m.y + Math.sin(a) * (e - 12);
+    const base = gy(m.x + Math.cos(a) * (e + foot + 12), m.y + Math.sin(a) * (e + foot + 12)) - 24, top = m.h + 2 + ((i * 37) % 5);
+    out.push(P('box', [x, (top + base) / 2, z], [(Math.PI * 2 * e) / n + 12, top - base, 64], i % 3 === 0 ? dark : i % 3 === 1 ? color : light, { dir: [0, 1, 0], normal: [Math.cos(a), 0, Math.sin(a)] }));
+    if (i % 4 === 1) { // a ledge sticking out partway up
+      const ly = base + (top - base) * (0.35 + ((i * 13) % 5) * 0.08);
+      out.push(P('box', [x + Math.cos(a) * 36, ly, z + Math.sin(a) * 36], [(Math.PI * 2 * e) / n * 0.7, 10, 14], light, { dir: [0, 1, 0], normal: [Math.cos(a), 0, Math.sin(a)], line: false }));
+    }
+    if (i % 5 === 2) out.push(P('ball', [m.x + Math.cos(a) * (e + foot + 26), base + 30, m.y + Math.sin(a) * (e + foot + 26)], [20, 15, 18], dark));
+  }
+  for (const s of [-1, 1]) { // the ramp's sheer sides
+    const a = m.ramp + s * 0.3, along = [Math.cos(a), Math.sin(a)], side = [-Math.sin(a) * s, Math.cos(a) * s];
+    for (let d = mesaEdge(m, a); ; d += 36) {
+      const px = m.x + along[0] * d + side[0] * 6, pz = m.y + along[1] * d + side[1] * 6, h = mesaHeight(m, m.x + along[0] * d - side[0] * 20, m.y + along[1] * d - side[1] * 20);
+      if (h < 8) break;
+      const base = gy(px + side[0] * 30, pz + side[1] * 30) - 20;
+      out.push(P('box', [px, (h + 2 + base) / 2, pz], [40, h + 2 - base, 18], d % 72 < 36 ? color : dark, { dir: [0, 1, 0], normal: [side[0], 0, side[1]] }));
+    }
   }
   return out;
 }
@@ -190,6 +277,31 @@ const SCENERY = {
       ? townHouse(x, z, rng.range(80, 140), rng.range(70, 110))
       : (({ solid, canopy }) => [...solid, ...canopy])(TREES.tree({ x, y: z, r: 60, c: 24 }, { base: '#6b4423', top: '#4f8a3a' }))));
   },
+  cliffs(theme, rng, size) { // green hills rolling down to grey sea cliffs all around
+    return ringSpots(rng, 44, 120, 1100, size).flatMap(([x, z]) => {
+      const c = rng.range(120, 260);
+      return [P('cyl', [x, -30, z], [c * 0.95, 40], '#8a8676'), P('ball', [x, 10, z], [c, c * 0.42, c], rng.chance(0.5) ? '#7cc456' : '#6ab44a')];
+    });
+  },
+  coconuts(theme, rng, size) { // the coconut forest stretching away inland
+    const palm = { look: 'palm', base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' };
+    return ringSpots(rng, 28, 100, 1000, size).flatMap(([x, z]) => {
+      const t = TREES.palm({ x, y: z, r: rng.range(48, 64), c: 22 }, palm);
+      return [...t.solid, ...t.canopy];
+    });
+  },
+  mountains(theme, rng, size) { // Apo's summit to the north, steaming, and forested ridges all around
+    const out = [
+      P('cone', [size / 2, -40, -1800], [1500, 2100], '#4e7a44'),
+      P('cone', [size / 2, 1500, -1800], [420, 560], '#8a8470', { line: false }),
+      P('ball', [size / 2 - 80, 2080, -1780], [110, 70, 110], '#f4f2ea', { line: false }),
+    ];
+    for (const [x, z] of ringSpots(rng, 36, 150, 1000, size)) {
+      const c = rng.range(140, 300);
+      out.push(P('cone', [x, -20, z], [c, c * 1.3], rng.chance(0.5) ? '#4f8a44' : '#3f7a3a'));
+    }
+    return out;
+  },
   volcano(theme, rng, size) { // Mayon's near-perfect cone to the north, with lava rocks all around
     const out = [
       P('cone', [size / 2, -40, -1700], [1500, 1900], '#7a7068'),
@@ -226,6 +338,17 @@ const BACKDROPS = {
   terraces: () => [0, 1, 2].map((i) => P('box', [0, 10 + i * 22, -150 - i * 34], [440 - i * 60, 20 + i * 44, 40], i % 2 ? '#7cbf52' : '#6aae44')),
   karsts: () => [[-150, -140, 48], [10, -175, 58], [150, -130, 42]].flatMap(([x, z, c]) => SOLIDS.karst({ x, y: z, c }, { base: '#6a6a64', top: '#4f8f44' })),
   town: () => [[-140, -150, 100], [20, -175, 120], [165, -130, 90]].flatMap(([x, z, w]) => townHouse(x, z, w, 70)),
+  cliffs: () => [[-150, -140, 90], [10, -175, 110], [150, -130, 80]].map(([x, z, c]) => P('ball', [x, 0, z], [c, c * 0.45, c * 0.6], '#7cc456')),
+  coconuts: () => [[-150, -140], [0, -170], [150, -140], [-80, -185], [80, -185]].flatMap(([x, z]) => {
+    const t = TREES.palm({ x, y: z, r: 56, c: 22 }, { base: '#8a6038', top: '#3f9c4a', light: '#6cc46a' });
+    return [...t.solid, ...t.canopy];
+  }),
+  mountains: () => [
+    P('cone', [0, -10, -170], [180, 280], '#4e7a44'),
+    P('cone', [0, 170, -170], [60, 90], '#8a8470', { line: false }),
+    P('cone', [-160, -10, -140], [90, 140], '#3f7a3a'),
+    P('cone', [160, -10, -140], [90, 130], '#4f8a44'),
+  ],
   volcano: () => [
     P('cone', [0, -10, -170], [170, 300], '#7a7068'),
     P('cone', [0, 190, -170], [58, 90], '#a49a90', { line: false }),
