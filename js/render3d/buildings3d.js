@@ -99,6 +99,28 @@ const LOOKS = {
       ...hipRoof(cx, cz, b.w + 16, b.h + 16, 102, 60, 12, '#b0482e'),
     ] };
   },
+  ivatan(b, walls) { // a Batanes stone house: thick white limestone walls under a very thick cogon grass roof, built for typhoons
+    const solid = walls.flatMap((w) => wallBlock(w, 58, '#efe8d8', { band: '#c8bea8', rail: '#d8d0bc' }));
+    const cx = b.x + b.w / 2, cz = b.y + b.h / 2;
+    return { solid, roof: [
+      P('box', [cx, 63, cz], [b.w + 22, 10, b.h + 22], '#9a7a48'),
+      ...hipRoof(cx, cz, b.w + 10, b.h + 10, 66, 92, 14, '#a8884e'),
+    ] };
+  },
+  boardwalk(b, walls, posts) { // Cloud 9's boardwalk: a wooden deck up on stilts with a little lookout hut at the end
+    const cx = b.x + b.w / 2, cz = b.y + b.h / 2, along = b.w >= b.h, short = Math.min(b.w, b.h), long = Math.max(b.w, b.h);
+    const end = along ? [b.x + b.w - short / 2, cz] : [cx, b.y + b.h - short / 2];
+    const rails = [-1, 1].map((s) => P('box', along ? [cx, 74, cz + s * (b.h / 2 - 2)] : [cx + s * (b.w / 2 - 2), 74, cz], along ? [long, 4, 3] : [3, 4, long], '#8a6038', { line: false }));
+    return {
+      solid: posts.map((o) => pole(o, 60, '#6b4a2a', 5)),
+      roof: [
+        P('box', [cx, 62, cz], [b.w, 6, b.h], '#a8804a'),
+        ...rails,
+        ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => P('cyl', [end[0] + sx * short * 0.4, 62, end[1] + sz * short * 0.4], [2.5, 34], '#6b4a2a', { line: false })),
+        ...hipRoof(end[0], end[1], short * 0.9, short * 0.9, 96, 40, 10, '#c8a868'),
+      ],
+    };
+  },
   granary(b, walls, posts) { // a rice granary: a smaller Ifugao house for storing rice
     return LOOKS.bale(b, walls, posts, true);
   },
