@@ -2,10 +2,11 @@
 // Builds a themed field from a seed: props, cover, walls, secret rooms with a fake
 // wall, and burrow pairs. Also answers questions about it: is this spot free,
 // can A see B, push this animal out of anything solid.
-import { MAP_SIZE, FIGHTER, SECRETS } from '../core/config.js';
+import { MAP_SIZE, FIGHTER, SECRETS, TERRAIN } from '../core/config.js';
 import { TAU, clamp, distXY, circleHitsRect, closestOnRect, segmentHitsRect } from '../shared/math.js';
 import { THEMES } from './themes.js';
 import { makeBuilding } from './buildings.js';
+import { makeTerrain, hillBetween } from './terrain.js';
 
 const EDGE = 140;
 const SPAWN_CLEARANCE = 70;
@@ -110,6 +111,16 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
   map.decor = Array.from({ length: more(8) }, () => ({
     x: rng.range(200, size - 200), y: rng.range(200, size - 200), w: rng.range(180, 280), h: rng.range(140, 220), angle: rng.range(-0.6, 0.6),
   }));
+  // hills last: the ground is levelled under buildings, walls, rooms and mats
+  // (buildings come last, and once more with a tight edge, so a neighbour's slope can't tilt them)
+  const flats = [
+    ...map.walls.map((w) => ({ x: w.x, y: w.y, w: w.w, h: w.h })),
+    ...map.decor.map((d) => { const r = Math.hypot(d.w, d.h) / 2 + 10; return { x: d.x - r, y: d.y - r, w: r * 2, h: r * 2 }; }), // mats are turned, so level their whole turning circle
+    ...map.burrows.map((b) => ({ x: b.x - 30, y: b.y - 30, w: 60, h: 60 })),
+    ...map.buildings.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
+    ...map.buildings.map((b) => ({ x: b.x - TERRAIN.cell, y: b.y - TERRAIN.cell, w: b.w + TERRAIN.cell * 2, h: b.h + TERRAIN.cell * 2, pad: 30 })), // every grid point a corner reads from
+  ];
+  map.terrain = makeTerrain(rng, theme, size, flats);
   delete map.reserved;
   return map;
 }
@@ -121,7 +132,7 @@ export function lineOfSight(world, ax, ay, bx, by) {
     const t = clamp(((o.x - ax) * vx + (o.y - ay) * vy) / len2, 0, 1);
     if ((ax + vx * t - o.x) ** 2 + (ay + vy * t - o.y) ** 2 < (o.c - 3) ** 2) return false;
   }
-  return !world.walls.some((w) => !w.fake && segmentHitsRect(ax, ay, bx, by, w));
+  return !world.walls.some((w) => !w.fake && segmentHitsRect(ax, ay, bx, by, w)) && !hillBetween(world, ax, ay, bx, by);
 }
 
 export const inCover = (world, f) => world.cover.some((b) => distXY(b.x, b.y, f.x, f.y) < b.r - 6);
@@ -134,14 +145,16 @@ export function hitsSolid(world, x, y, r) {
 /** Pushes a fighter out of props and solid walls, and keeps it on the map. */
 export function pushOutOfSolids(world, f) {
   for (const o of world.obstacles) {
-    const dx = f.x - o.x, dy = f.y - o.y, d = Math.hypot(dx, dy), min = f.r + o.c;
+    const dx = f.x - o.x, dy = f.y - o.y, min = f.r + o.c;
+    if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue; // far away: skip the square root
+    const d = Math.sqrt(dx * dx + dy * dy);
     if (d < min && d > 0) {
       f.x = o.x + (dx / d) * min;
       f.y = o.y + (dy / d) * min;
     }
   }
   for (const w of world.walls) {
-    if (w.fake) continue;
+    if (w.fake || f.x < w.x - f.r || f.y < w.y - f.r || f.x > w.x + w.w + f.r || f.y > w.y + w.h + f.r) continue;
     const [cx, cy] = closestOnRect(w, f.x, f.y), dx = f.x - cx, dy = f.y - cy, d = Math.hypot(dx, dy);
     if (d > 0 && d < f.r) {
       f.x = cx + (dx / d) * f.r;
