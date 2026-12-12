@@ -297,3 +297,45 @@ body.touch .squad-ctl .act { min-height: 44px; font-size: 13px; padding: 4px 10p
 body.touch .act.ping { min-height: 48px; min-width: 56px; }
 body.touch .act.small { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .hud.ride .act.dash { animation: none; } }
+
+/* ---- phone layout (touch screens) ----
+   Each area has its own corner so nothing overlaps: health, armor and team top-left; pause and
+   compass top-middle (the 3D view reads --compass-top and --compass-width to draw the compass);
+   minimap and messages top-right; food slots bottom-middle; action buttons bottom-right. */
+:root { --compass-top: 84; --compass-width: 0.5; }
+.hud-team { display: grid; gap: 6px; }
+body.touch .feed li:nth-last-child(n+4) { display: none; } /* only the latest three messages */
+body.touch .feed li { font-size: 11px; }
+body.touch .squad { width: clamp(104px, 18vmin, 140px); gap: 2px; }
+body.touch .squad li { font-size: 11px; }
+body.touch .squad i { height: 4px; }
+body.touch .squad-ctl .act { min-height: 38px; font-size: 12px; padding: 2px 8px; }
+body.touch .info { font-size: 12px; }
+body.touch .info b { font-size: 15px; }
+
+/* phones held sideways */
+@media (orientation: landscape) and (max-height: 540px) {
+  :root { --compass-top: 76; --compass-width: 0.4; }
+  body.touch .hud-tl { width: min(220px, 28vw); gap: 4px; }
+  body.touch .hp { height: 22px; }
+  body.touch .armor-row canvas { width: 20px; height: 20px; }
+  body.touch #minimap { width: clamp(78px, 21vmin, 104px); height: clamp(78px, 21vmin, 104px); }
+  body.touch .hud-tr { width: min(220px, 30vw); }
+  /* the food slots sit just left of the action buttons, clear of the movement stick on the left */
+  body.touch .hud-bc { left: auto; right: calc(var(--pad-r) + var(--btn) * 5.3 + 24px); transform: none; gap: 5px; }
+  body.touch .slot { width: clamp(84px, 13vw, 118px); grid-template-columns: 30px auto; padding: 4px 6px 8px 4px; }
+  body.touch .slot-icon { width: 30px; height: 30px; }
+  body.touch .slot-name { font-size: 12px; }
+  body.touch .slot-tier { display: none; }
+  body.touch .act.eat { font-size: 13px; padding: 4px 8px; max-width: calc(var(--btn) * 1.5); }
+  body.pov.touch .act.fire { width: calc(var(--btn) * 1.3); height: calc(var(--btn) * 1.3); }
+  body.touch .prompt { bottom: calc(var(--pad-b) + var(--btn) * 3.4); }
+}
+
+/* phones held upright: the compass goes under the minimap, and the team panel and messages under the compass */
+@media (orientation: portrait) {
+  :root { --compass-top: 128; --compass-width: 0.86; }
+  body.touch .hud-team { position: absolute; top: 166px; left: 0; }
+  body.touch .feed { margin-top: 62px; }
+  body.touch .hud-tl { width: calc(50vw - var(--pad-l) - 34px); }
+}
