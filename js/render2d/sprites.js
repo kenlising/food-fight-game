@@ -4,6 +4,7 @@
 import { TAU } from '../shared/math.js';
 import { roundRect, fillCircle, ellipsePath, INK } from '../shared/canvas.js';
 import { FOODS } from '../items/foods.js';
+import { shadeHex } from '../shared/color.js';
 
 const LINE = 'rgba(40,20,10,.6)';
 
@@ -347,6 +348,28 @@ const EARS = {
   croc(c, a, r) { // crocodile: eye bumps on top of the head (drawn again over the body)
     for (const s of [-1, 1]) { c.fillStyle = a.body; fillCircle(c, s * r * 0.42, -r * 0.64, r * 0.3); c.stroke(); }
   },
+  batears(c, a, r) { // flying fox: tall pointed ears, and folded wings at its sides
+    for (const s of [-1, 1]) {
+      c.fillStyle = shadeHex(a.body, 0.8); c.beginPath(); c.moveTo(s * r * 0.75, -r * 0.4); c.quadraticCurveTo(s * r * 1.5, -r * 0.05, s * r * 1.15, r * 0.7);
+      c.lineTo(s * r * 0.95, r * 0.45); c.lineTo(s * r * 0.82, r * 0.72); c.lineTo(s * r * 0.7, r * 0.5); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = a.body; c.beginPath(); c.moveTo(s * r * 0.3, -r * 0.82); c.lineTo(s * r * 0.58, -r * 1.3); c.lineTo(s * r * 0.74, -r * 0.6); c.closePath(); c.fill(); c.stroke();
+    }
+  },
+  catears(c, a, r) { // leopard cat: pointed ears, dark behind with a white spot
+    for (const s of [-1, 1]) {
+      c.fillStyle = a.body; c.beginPath(); c.moveTo(s * r * 0.3, -r * 0.82); c.lineTo(s * r * 0.66, -r * 1.24); c.lineTo(s * r * 0.84, -r * 0.5); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#e8b0a0'; c.beginPath(); c.moveTo(s * r * 0.42, -r * 0.82); c.lineTo(s * r * 0.64, -r * 1.08); c.lineTo(s * r * 0.74, -r * 0.62); c.closePath(); c.fill();
+    }
+  },
+  comb(c, a, r) { // junglefowl: a bright red comb on top
+    c.fillStyle = a.accent; c.beginPath(); c.moveTo(-r * 0.34, -r * 0.86);
+    for (const [x, y] of [[-0.3, -1.22], [-0.12, -1.04], [0, -1.32], [0.12, -1.04], [0.3, -1.22]]) c.lineTo(x * r, y * r);
+    c.lineTo(r * 0.34, -r * 0.86); c.closePath(); c.fill(); c.stroke();
+  },
+  peacrest(c, a, r) { // peacock-pheasant: a shining blue-green crest pointing forward
+    c.fillStyle = a.accent; c.beginPath(); c.moveTo(-r * 0.34, -r * 0.84); c.quadraticCurveTo(-r * 0.1, -r * 1.5, r * 0.36, -r * 1.34);
+    c.quadraticCurveTo(r * 0.12, -r * 1.12, r * 0.34, -r * 0.84); c.closePath(); c.fill(); c.stroke();
+  },
 };
 
 // Markings on the body, drawn before the face.
@@ -378,6 +401,47 @@ const BODY_MARKS = {
     c.beginPath(); c.arc(0, 0, r * 0.97, 0, TAU); c.clip();
     c.fillStyle = '#2a2224'; ellipsePath(c, 0, r * 0.95, r * 0.9, r * 0.32); c.fill();
     c.restore();
+  },
+  foxbat(c, a, r) { // the golden crown and nape
+    c.save(); c.beginPath(); c.arc(0, 0, r * 0.97, 0, TAU); c.clip();
+    c.fillStyle = a.accent; ellipsePath(c, 0, -r * 0.9, r * 0.62, r * 0.32); c.fill();
+    c.restore();
+  },
+  cat(c, a, r) { // dark spots over the coat and stripes over the forehead
+    c.fillStyle = a.accent;
+    for (const [x, y, k] of [[-0.62, 0.1, 1], [0.62, 0.1, 1], [-0.72, -0.3, 0.8], [0.72, -0.3, 0.8], [-0.5, 0.55, 0.9], [0.5, 0.55, 0.9], [-0.25, 0.78, 0.7], [0.25, 0.78, 0.7]]) {
+      ellipsePath(c, x * r, y * r, r * 0.08 * k, r * 0.06 * k); c.fill();
+    }
+    c.strokeStyle = a.accent; c.lineWidth = Math.max(1.2, r * 0.06);
+    for (const x of [-0.14, 0.14]) { c.beginPath(); c.moveTo(x * r, -r * 0.3); c.lineTo(x * r * 1.3, -r * 0.82); c.stroke(); }
+  },
+  turtle(c, a, r) { // the amber-and-brown shell plates showing over the back and shoulders
+    c.save(); c.beginPath(); c.arc(0, 0, r * 0.97, 0, TAU); c.clip();
+    c.fillStyle = '#6a4626';
+    for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.86, r * 0.1, r * 0.3, r * 0.62); c.fill(); }
+    c.fillStyle = a.accent;
+    for (const s of [-1, 1]) for (const y of [-0.2, 0.25]) { ellipsePath(c, s * r * 0.82, y * r, r * 0.12, r * 0.16); c.fill(); }
+    c.restore();
+  },
+  dove(c, a, r) { // the white chest with its red "bleeding heart" patch
+    c.fillStyle = a.belly; ellipsePath(c, 0, r * 0.5, r * 0.56, r * 0.42); c.fill();
+    c.fillStyle = a.accent; ellipsePath(c, 0, r * 0.52, r * 0.13, r * 0.17); c.fill();
+  },
+  rooster(c, a, r) { // golden neck feathers above the dark green chest
+    c.save(); c.beginPath(); c.arc(0, 0, r * 0.97, 0, TAU); c.clip();
+    c.fillStyle = '#f0a830'; for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.78, r * 0.2, r * 0.26, r * 0.4, s * -0.3); c.fill(); }
+    c.fillStyle = a.belly; ellipsePath(c, 0, r * 1.02, r * 0.75, r * 0.36); c.fill();
+    c.restore();
+  },
+  spotdeer(c, a, r) { // pale spots over the dark coat
+    c.fillStyle = a.accent;
+    for (const [x, y] of [[-0.66, 0.1], [0.66, 0.1], [-0.74, -0.25], [0.74, -0.25], [-0.52, 0.5], [0.52, 0.5], [-0.82, 0.32], [0.82, 0.32]]) fillCircle(c, x * r, y * r, r * 0.06);
+  },
+  pheasant(c, a, r) { // shining eyespots of the tail peeking out below
+    for (const x of [-0.42, 0, 0.42]) {
+      c.fillStyle = '#c8b898'; ellipsePath(c, x * r, r * 0.88, r * 0.16, r * 0.11); c.fill();
+      c.fillStyle = a.accent; ellipsePath(c, x * r, r * 0.88, r * 0.09, r * 0.07); c.fill();
+    }
   },
   deer(c, a, r) { // white throat stripes
     c.strokeStyle = '#fffaf0'; c.lineWidth = Math.max(1.5, r * 0.07);
@@ -450,6 +514,46 @@ const FACES = {
   },
   pangolin(c, a, r) {
     c.fillStyle = '#5a3a28'; ellipsePath(c, 0, r * 0.24, r * 0.09, r * 0.07); c.fill();
+  },
+  foxbat(c, a, r) { // a fox-like snout with a dark nose
+    c.fillStyle = a.belly; ellipsePath(c, 0, r * 0.3, r * 0.26, r * 0.22); c.fill(); c.stroke();
+    c.fillStyle = '#1a1214'; ellipsePath(c, 0, r * 0.24, r * 0.09, r * 0.06); c.fill();
+  },
+  cat(c, a, r) { // a pale muzzle, pink nose and whiskers
+    c.fillStyle = a.belly; for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.14, r * 0.34, r * 0.18, r * 0.14); c.fill(); }
+    c.fillStyle = '#d88a8a'; c.beginPath(); c.moveTo(-r * 0.08, r * 0.2); c.lineTo(r * 0.08, r * 0.2); c.lineTo(0, r * 0.28); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = Math.max(1, r * 0.035);
+    for (const s of [-1, 1]) for (const k of [-0.05, 0.07]) { c.beginPath(); c.moveTo(s * r * 0.22, r * 0.34); c.lineTo(s * r * 0.8, r * (0.26 + k * 2)); c.stroke(); }
+  },
+  turtle(c, a, r) { // a narrow, hooked beak like a hawk's
+    c.fillStyle = '#d8c890';
+    c.beginPath(); c.moveTo(-r * 0.2, r * 0.12); c.quadraticCurveTo(0, r * 0.02, r * 0.2, r * 0.12);
+    c.quadraticCurveTo(r * 0.18, r * 0.32, 0, r * 0.4); c.quadraticCurveTo(-r * 0.18, r * 0.32, -r * 0.2, r * 0.12); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = shadeHex(a.body, 0.7); for (const [x, y] of [[-0.42, 0.2], [0.42, 0.2], [-0.3, -0.42], [0.3, -0.42], [0, -0.55]]) { ellipsePath(c, x * r, y * r, r * 0.1, r * 0.07); c.fill(); }
+  },
+  dove(c, a, r) {
+    c.fillStyle = '#2a2a30';
+    c.beginPath(); c.moveTo(-r * 0.09, r * 0.08); c.quadraticCurveTo(0, r * 0.02, r * 0.09, r * 0.08); c.lineTo(0, r * 0.24); c.closePath(); c.fill(); c.stroke();
+  },
+  rooster(c, a, r) { // a yellow beak with red wattles under it
+    c.fillStyle = a.accent; for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.07, r * 0.36, r * 0.07, r * 0.13); c.fill(); c.stroke(); }
+    c.fillStyle = '#e8c048';
+    c.beginPath(); c.moveTo(-r * 0.12, r * 0.06); c.quadraticCurveTo(0, -r * 0.02, r * 0.12, r * 0.06); c.lineTo(0, r * 0.28); c.closePath(); c.fill(); c.stroke();
+  },
+  dugong(c, a, r) { // a big, round, whiskery snout pointing down
+    c.fillStyle = a.belly; ellipsePath(c, 0, r * 0.38, r * 0.42, r * 0.3); c.fill(); c.stroke();
+    c.fillStyle = a.accent; for (const s of [-1, 1]) for (const [x, y] of [[0.12, 0.3], [0.24, 0.36], [0.16, 0.46]]) fillCircle(c, s * x * r, y * r, r * 0.03);
+    c.fillStyle = '#3a3a40'; for (const s of [-1, 1]) { ellipsePath(c, s * r * 0.12, r * 0.18, r * 0.05, r * 0.03); c.fill(); }
+  },
+  spotdeer(c, a, r) {
+    c.fillStyle = a.belly; ellipsePath(c, 0, r * 0.3, r * 0.26, r * 0.2); c.fill();
+    c.fillStyle = '#1e1612'; ellipsePath(c, 0, r * 0.22, r * 0.1, r * 0.07); c.fill();
+  },
+  pheasant(c, a, r) { // a small dark beak and a white stripe over each eye
+    c.fillStyle = '#5a5a62';
+    c.beginPath(); c.moveTo(-r * 0.12, r * 0.08); c.quadraticCurveTo(0, 0, r * 0.12, r * 0.08); c.lineTo(0, r * 0.3); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#f4f0e8'; c.lineWidth = Math.max(1.5, r * 0.07);
+    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * r * 0.18, -r * 0.3); c.quadraticCurveTo(s * r * 0.4, -r * 0.36, s * r * 0.58, -r * 0.24); c.stroke(); }
   },
   deer(c, a, r) {
     c.fillStyle = '#1e1612'; ellipsePath(c, 0, r * 0.2, r * 0.1, r * 0.07); c.fill();
