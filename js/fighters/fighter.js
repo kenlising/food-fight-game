@@ -1,13 +1,13 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // One animal on the field: creation, timers, movement and dashing.
-import { FIGHTER, ULT, REVIVE, MELEE } from '../core/config.js';
+import { FIGHTER, ULT, REVIVE, MELEE, DUAL, CLIFF } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { unit } from '../shared/math.js';
 import { START_FOOD, FOODS } from '../items/foods.js';
-import { createWeapon, activeWeapon } from '../items/inventory.js';
+import { createWeapon, activeWeapon, isDualWield } from '../items/inventory.js';
 import { emptyArmor, armorMul } from '../items/armor.js';
 import { pushOutOfSolids } from '../world/map.js';
-import { slopeSpeed, keepOffCliffs } from '../world/terrain.js';
+import { slopeSpeed, keepOffCliffs, groundAt } from '../world/terrain.js';
 import { hasStatus, statMul } from './status.js';
 import { roleMul } from './roles.js';
 
@@ -62,7 +62,7 @@ export function startDash(world, f, mx, my) {
 export const maxHpOf = (animal) => Math.round(animal.hp * FIGHTER.hpScale);
 
 /** Holding a melee food makes you quicker on your feet. */
-const meleeStride = (f) => (FOODS[activeWeapon(f)?.type]?.role === 'melee' ? MELEE.speed : 1);
+const meleeStride = (f) => (FOODS[activeWeapon(f)?.type]?.role === 'melee' ? MELEE.speed * (isDualWield(f) ? DUAL.speed : 1) : 1);
 
 export const moveSpeed = (f) =>
   meleeStride(f) * f.animal.speed * FIGHTER.speedScale * roleMul(f, 'moveSpeed') * statMul(f, 'speed') * armorMul(f, 'speed') * (f.dashTime > 0 ? FIGHTER.dashBoost : 1) * (f.eating ? FIGHTER.eatSlow : 1) * (f.downed ? REVIVE.crawl : 1);
@@ -71,7 +71,9 @@ export const moveSpeed = (f) =>
 export function moveFighter(world, f, mx, my, dt) {
   if (hasStatus(f, 'stun')) mx = my = 0;
   if (f.dashTime > 0) ({ x: mx, y: my } = f.dashDir);
-  const [ux, uy] = unit(mx, my), speed = moveSpeed(f) * (ux || uy ? slopeSpeed(world, f.x, f.y, ux, uy) : 1), ox = f.x, oy = f.y;
+  const [ux, uy] = unit(mx, my);
+  const glide = f.glide ? CLIFF.glideSpeed : ux || uy ? slopeSpeed(world, f.x, f.y, ux, uy) : 1;
+  const speed = moveSpeed(f) * glide, ox = f.x, oy = f.y, before = f.glide ? f.glide.h : groundAt(world, ox, oy);
   f.x += (mx * speed + f.kx) * dt;
   f.y += (my * speed + f.ky) * dt;
   const decay = Math.exp(-FIGHTER.knockDecay * dt);
@@ -79,10 +81,28 @@ export function moveFighter(world, f, mx, my, dt) {
   f.ky *= decay;
   keepOffCliffs(world, f, ox, oy);
   pushOutOfSolids(world, f);
+  updateGlide(world, f, before, dt);
   f.vx = (f.x - ox) / dt;
   f.vy = (f.y - oy) / dt;
   f.moving = Boolean(mx || my);
   return { moved: Math.hypot(f.x - ox, f.y - oy), expected: f.moving ? speed * dt : 0 };
+}
+
+/**
+ * Walking off a cliff (or being knocked off) opens the banana leaf: instead of dropping straight to the
+ * bottom, the animal floats down from where it was, steering as it goes. f.glide.h is its height.
+ */
+function updateGlide(world, f, before, dt) {
+  const ground = groundAt(world, f.x, f.y);
+  if (f.glide) {
+    f.glide.h -= CLIFF.glideFall * dt;
+    if (f.glide.h > ground) return;
+    f.glide = null;
+    emit(world, 'glideLand', { id: f.id, x: f.x, y: f.y });
+  } else if (before - ground > CLIFF.glideFrom) {
+    f.glide = { h: before };
+    emit(world, 'glide', { id: f.id, x: f.x, y: f.y });
+  }
 }
 
 export function separateFighters(fighters) {
