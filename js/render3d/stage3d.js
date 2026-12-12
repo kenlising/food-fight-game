@@ -12,6 +12,8 @@ export const STAGES = {
   boracay: { sky: '#bdeeff', fog: '#c8eef0', hemi: ['#f0fbff', '#c8b890'], sun: '#fff8e6', scenery: 'islands' },
   banaue: { sky: '#cfe4ef', fog: '#c4d8cc', hemi: ['#eef6ff', '#4f7a3a'], sun: '#fff0d6', scenery: 'terraces' },
   mayon: { sky: '#d8d4d0', fog: '#c9c0b8', hemi: ['#f2eee8', '#5a4a40'], sun: '#ffe6c8', scenery: 'volcano' },
+  elnido: { sky: '#b8ecff', fog: '#c0ecea', hemi: ['#effbff', '#5a7a4a'], sun: '#fff6dc', scenery: 'karsts' },
+  vigan: { sky: '#cfe6f4', fog: '#d8d4c4', hemi: ['#f4f0e8', '#7a6a4a'], sun: '#ffe8c8', scenery: 'town' },
 };
 
 export const WALL_HEIGHT = 34;
@@ -68,6 +70,37 @@ const SOLIDS = {
     out.push(P('box', [o.x - w * 0.3, 40, o.y + 8.4], [w * 0.2, 5, 1], p.top, { line: false }));
     out.push(P('box', [o.x + w * 0.3, 52, o.y + 8.4], [w * 0.2, 5, 1], p.top, { line: false }));
     out.push(P('box', [o.x - w / 2 + 8, 20, o.y - 22], [16, 40, 36], p.base));
+    return out;
+  },
+  karst(o, p) { // a sheer limestone pillar with jungle clinging to its ledges and top
+    const c = o.c, dark = shadeHex(p.base, 0.86);
+    return [
+      P('cyl', [o.x, 0, o.y], [c, c * 1.6], p.base),
+      P('cyl', [o.x + c * 0.15, c * 1.6, o.y - c * 0.1], [c * 0.78, c * 1.1], dark),
+      P('cone', [o.x - c * 0.05, c * 2.7, o.y - c * 0.05], [c * 0.6, c * 0.9], p.base),
+      P('ball', [o.x + c * 0.15, c * 2.75, o.y - c * 0.1], [c * 0.5, c * 0.28, c * 0.5], p.top, { line: false }),
+      P('ball', [o.x - c * 0.7, c * 1.55, o.y + c * 0.35], [c * 0.4, c * 0.22, c * 0.4], p.top, { line: false }),
+    ];
+  },
+  jar(o, p) { // a burnay: a big round clay jar
+    const c = o.c;
+    return [
+      P('ball', [o.x, c * 0.9, o.y], [c, c * 0.95, c], p.base),
+      P('cyl', [o.x, c * 1.7, o.y], [c * 0.45, c * 0.35], shadeHex(p.base, 0.85)),
+      P('cyl', [o.x, c * 2.02, o.y], [c * 0.55, c * 0.12], p.top, { line: false }),
+    ];
+  },
+  calesa(o, p) { // a horse-drawn calesa: a little carriage on two big wheels under a canopy
+    const c = o.c, out = [
+      P('box', [o.x, c * 0.95, o.y], [c * 1.6, c * 0.8, c * 1.2], p.base),
+      P('box', [o.x, c * 1.95, o.y], [c * 1.8, c * 0.12, c * 1.36], p.top),
+    ];
+    for (const s of [-1, 1]) {
+      out.push(P('cyl', [o.x, c * 0.7, o.y + s * c * 0.62], [c * 0.7, 4], p.top, { dir: [0, 0, s] }));
+      out.push(P('cyl', [o.x, c * 0.7, o.y + s * c * 0.64], [c * 0.2, 5], '#2a2a2e', { dir: [0, 0, s], line: false }));
+      for (const k of [-1, 1]) out.push(P('cyl', [o.x + k * c * 0.75, c * 1.3, o.y + s * c * 0.55], [2, c * 0.65], '#2a2a2e', { line: false }));
+      out.push(P('cyl', [o.x + c * 0.8, c * 0.85, o.y + s * c * 0.35], [2.5, c * 1.3], '#6b4423', { dir: [1, -0.15, 0], line: false }));
+    }
     return out;
   },
   round(o, p) {
@@ -149,6 +182,14 @@ const SCENERY = {
     for (const [x, z] of ringSpots(rng, 30, 160, 800, size)) out.push(...TREES.pine({ x, y: z, r: 50, c: 20 }, { base: '#6b4423', top: '#2f6e3a', light: '#4c9a52' }).canopy);
     return out;
   },
+  karsts(theme, rng, size) { // more limestone pillars standing in the lagoon all around
+    return ringSpots(rng, 40, 140, 1100, size).flatMap(([x, z]) => SOLIDS.karst({ x, y: z, c: rng.range(70, 170) }, { base: rng.chance(0.5) ? '#6a6a64' : '#5a5a56', top: '#4f8f44' }));
+  },
+  town(theme, rng, size) { // the old town's houses and acacia trees around the field
+    return ringSpots(rng, 40, 120, 900, size).flatMap(([x, z]) => (rng.chance(0.7)
+      ? townHouse(x, z, rng.range(80, 140), rng.range(70, 110))
+      : (({ solid, canopy }) => [...solid, ...canopy])(TREES.tree({ x, y: z, r: 60, c: 24 }, { base: '#6b4423', top: '#4f8a3a' }))));
+  },
   volcano(theme, rng, size) { // Mayon's near-perfect cone to the north, with lava rocks all around
     const out = [
       P('cone', [size / 2, -40, -1700], [1500, 1900], '#7a7068'),
@@ -164,6 +205,13 @@ const SCENERY = {
   },
 };
 
+/** A plain Spanish-era town house for the scenery: stone below, wood above, a tile roof. */
+const townHouse = (x, z, w, d) => [
+  P('box', [x, 30, z], [w, 60, d], '#e8dcc4'),
+  P('box', [x, 78, z], [w + 10, 36, d + 10], '#7a4a2a'),
+  P('pyramid', [x, 96, z], [(w / 2 + 12) / 0.707, 50, (d / 2 + 12) / 0.707], '#b0482e'),
+];
+
 /** The scenery outside a field size across, always the same for the same theme and size. */
 export function sceneryParts(themeId, theme, size = MAP_SIZE) {
   const stage = STAGES[themeId] || STAGES.chocolate;
@@ -176,6 +224,8 @@ const BACKDROPS = {
   hills: () => [[-150, -140, 70], [0, -175, 85], [150, -140, 65]].flatMap(([x, z, c]) => SOLIDS.hill({ x, y: z, c }, { base: '#9a6a3a', top: '#c08a50' })),
   islands: (theme) => [P('cyl', [0, -30, 0], [330, 22], theme.outside, { line: false }), P('cyl', [0, -12, 0], [262, 10], '#7fd4dc', { line: false })],
   terraces: () => [0, 1, 2].map((i) => P('box', [0, 10 + i * 22, -150 - i * 34], [440 - i * 60, 20 + i * 44, 40], i % 2 ? '#7cbf52' : '#6aae44')),
+  karsts: () => [[-150, -140, 48], [10, -175, 58], [150, -130, 42]].flatMap(([x, z, c]) => SOLIDS.karst({ x, y: z, c }, { base: '#6a6a64', top: '#4f8f44' })),
+  town: () => [[-140, -150, 100], [20, -175, 120], [165, -130, 90]].flatMap(([x, z, w]) => townHouse(x, z, w, 70)),
   volcano: () => [
     P('cone', [0, -10, -170], [170, 300], '#7a7068'),
     P('cone', [0, 190, -170], [58, 90], '#a49a90', { line: false }),
