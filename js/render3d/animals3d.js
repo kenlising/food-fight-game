@@ -138,6 +138,19 @@ export const EARS = {
     P('head', 'ball', [s * 0.42, 0.58, -0.08], [0.13, 0.13, 0.08], a.body),
   ]),
   croc: (a) => SIDES.map((s) => P('head', 'ball', [s * 0.3, 0.42, 0.42], [0.22, 0.2, 0.22], a.body, { coat: true })), // eye bumps
+  batears: (a) => [ // flying fox: tall pointed ears, and folded wings at its sides
+    ...SIDES.map((s) => P('head', 'cone', [s * 0.4, 0.54, -0.06], [0.15, 0.44], a.body, { dir: [s * 0.45, 1, -0.1], pivot: [s * 0.4, 0.54, -0.06], sway: 0.1 })),
+    ...SIDES.map((s) => P('body', 'ball', [s * 0.74, 0, -0.06], [0.1, 0.56, 0.5], shadeHex(a.body, 0.8), { pivot: [s * 0.62, 0.32, -0.04], sway: 0.08 })),
+  ],
+  catears: (a) => SIDES.flatMap((s) => [ // leopard cat: pointed ears, pink inside
+    P('head', 'cone', [s * 0.42, 0.54, -0.06], [0.17, 0.38], a.body, { dir: [s * 0.5, 1, -0.05], pivot: [s * 0.42, 0.54, -0.06], sway: 0.1, coat: true }),
+    P('head', 'cone', [s * 0.43, 0.57, 0.03], [0.09, 0.25], '#e8b0a0', { dir: [s * 0.5, 1, -0.05], pivot: [s * 0.42, 0.54, -0.06], sway: 0.1, line: false }),
+  ]),
+  comb: (a) => [-0.2, 0, 0.2].map((z, i) => P('head', 'ball', [0, 0.74 + (i === 1 ? 0.08 : 0), z + 0.04], [0.08, 0.2 - Math.abs(z) * 0.3, 0.12], a.accent, { pivot: [0, 0.66, 0], sway: 0.05 })), // junglefowl: a red comb
+  peacrest: (a) => [ // peacock-pheasant: a shining blue-green crest pointing forward
+    P('head', 'ball', [0, 0.76, 0.08], [0.14, 0.15, 0.34], a.accent, { pivot: [0, 0.7, 0], sway: 0.06 }),
+    P('head', 'cone', [0, 0.82, 0.32], [0.1, 0.24], a.accent, { dir: [0, 0.35, 1], pivot: [0, 0.7, 0], sway: 0.06 }),
+  ],
   none: () => [],
 };
 
@@ -197,6 +210,43 @@ export const FACES = {
     P('head', 'cone', at(0, 0.2, -0.12), [0.18, 0.38], a.belly, { dir: [0, -0.25, 1] }),
     P('head', 'ball', add(at(0, 0.2, -0.12), [0, -0.09, 0.37]), [0.07, 0.055, 0.05], '#5a3a28', { line: false }),
   ],
+  foxbat: (a) => [ // a fox-like snout with a dark nose
+    P('head', 'cone', at(0, 0.22, -0.12), [0.2, 0.36], a.belly, { dir: [0, -0.2, 1] }),
+    P('head', 'ball', add(at(0, 0.22, -0.12), [0, -0.07, 0.35]), [0.08, 0.06, 0.05], '#1a1214', { line: false }),
+  ],
+  cat: (a) => [ // a pale muzzle, pink nose and whiskers
+    ...SIDES.map((s) => P('head', 'ball', at(s * 0.13, 0.34, -0.06), [0.17, 0.13, 0.14], a.belly)),
+    P('head', 'ball', at(0, 0.22, 0.06), [0.07, 0.05, 0.04], '#d88a8a', { line: false }),
+    ...SIDES.flatMap((s) => [-0.12, 0.08].map((k) => P('head', 'cyl', at(s * 0.22, 0.34, 0.02), [0.012, 0.55], '#f4f0ea', { dir: [s, k, 0.15], line: false }))),
+  ],
+  turtle: (a) => [ // a narrow, hooked beak like a hawk's, and scales on the head
+    P('head', 'ball', at(0, 0.2, 0), [0.22, 0.17, 0.22], '#d8c890'),
+    P('head', 'cone', at(0, 0.32, 0.1), [0.09, 0.14], '#d8c890', { dir: [0, -1, 0.6] }),
+    ...[[-0.42, 0.2], [0.42, 0.2], [-0.3, -0.42], [0.3, -0.42], [0, -0.55]].map(([x, y]) => P('head', 'disc', at(x, y, 0.004), [0.1, 0.07], shadeHex(a.body, 0.7), { ...surface(x, y, 0.004), line: false })),
+  ],
+  dove: () => [
+    P('head', 'ball', at(0, 0.14, 0.02), [0.09, 0.08, 0.1], '#2a2a30'),
+    P('head', 'cone', at(0, 0.2, 0.08), [0.05, 0.1], '#2a2a30', { dir: [0, -1, 0.5] }),
+  ],
+  rooster: (a) => [
+    P('head', 'ball', at(0, 0.14, 0.02), [0.12, 0.11, 0.13], '#e8c048'),
+    P('head', 'cone', at(0, 0.22, 0.1), [0.07, 0.14], '#e8c048', { dir: [0, -1, 0.5] }),
+    ...SIDES.map((s) => P('head', 'ball', at(s * 0.07, 0.4, 0.02), [0.06, 0.12, 0.05], a.accent)),
+  ],
+  dugong: (a) => [
+    P('head', 'ball', at(0, 0.36, -0.1), [0.42, 0.3, 0.3], a.belly),
+    ...SIDES.flatMap((s) => [[0.12, 0.3], [0.24, 0.36], [0.16, 0.46]].map(([x, y]) => P('head', 'ball', at(s * x, y, 0.15), [0.025, 0.025, 0.02], a.accent, { line: false }))),
+    ...SIDES.map((s) => P('head', 'ball', at(s * 0.12, 0.18, 0.12), [0.05, 0.03, 0.02], '#3a3a40', { line: false })),
+  ],
+  spotdeer: (a) => [
+    P('head', 'ball', at(0, 0.3, -0.06), [0.26, 0.19, 0.2], a.belly),
+    P('head', 'ball', at(0, 0.22, 0.1), [0.1, 0.07, 0.05], '#1e1612', { line: false }),
+  ],
+  pheasant: () => [ // a small dark beak and a white stripe over each eye
+    P('head', 'ball', at(0, 0.16, 0.02), [0.12, 0.12, 0.13], '#5a5a62'),
+    P('head', 'cone', at(0, 0.24, 0.08), [0.07, 0.14], '#5a5a62', { dir: [0, -1, 0.5] }),
+    ...SIDES.map((s) => P('head', 'disc', at(s * 0.38, -0.3, 0.004), [0.2, 0.045], '#f4f0e8', { ...surface(s * 0.38, -0.3, 0.004), spin: s * 0.25, line: false })),
+  ],
   deer: (a) => [
     P('head', 'ball', at(0, 0.26, -0.06), [0.24, 0.18, 0.2], a.belly),
     P('head', 'ball', at(0, 0.2, 0.1), [0.1, 0.07, 0.05], '#1e1612', { line: false }),
@@ -215,6 +265,37 @@ export const MARKS = {
   ],
   smallbeak: () => [P('body', 'ball', [0, -0.48, -0.5], [0.3, 0.14, 0.22], '#e8382a')],
   hornbill: () => [P('body', 'ball', [0, -0.3, 0], [0.83, 0.42, 0.77], '#2a2224')],
+  foxbat: (a) => [ // the golden crown and nape
+    P('head', 'ball', [0, 0.36, -0.08], [0.66, 0.42, 0.62], a.accent, { line: false, coat: true }),
+    P('body', 'ball', onBody(norm([0, 1, -0.4]), -0.1), [0.5, 0.22, 0.45], a.accent, { line: false, coat: true }),
+  ],
+  cat: (a) => [ // dark spots over the coat and stripes over the forehead
+    ...[[-0.75, 0.1, 0.3], [0.75, 0.1, 0.3], [-0.6, -0.35, 0.4], [0.6, -0.35, 0.4], [-0.5, 0.4, -0.5], [0.5, 0.4, -0.5], [0, 0.7, -0.6], [-0.8, -0.1, -0.4], [0.8, -0.1, -0.4]]
+      .map(([x, y, z]) => P('body', 'disc', onBody([x, y, z], 0.004), [0.09, 0.07], a.accent, { normal: norm([x, y, z]), line: false })),
+    ...[-0.14, 0.14].map((x) => P('head', 'disc', at(x, -0.55, 0.004), [0.03, 0.15], a.accent, { ...surface(x, -0.55, 0.004), line: false })),
+  ],
+  turtle: (a) => [ // a domed shell of amber-and-brown plates over the back
+    P('body', 'ball', [0, 0.08, -0.2], [1, 0.7, 0.84], '#6a4626'),
+    ...SIDES.map((s) => P('body', 'ball', [s * 0.78, -0.34, 0.36], [0.16, 0.38, 0.07], a.body, { dir: norm([s * 0.7, -0.25, 0.6]), coat: true })), // front flippers
+    ...tiles('body', [0, 0.08, -0.2], [1, 0.7, 0.84], { rows: 3, from: 1.2, to: 0.2, size: 0.3, colors: [a.accent, '#8a5a2e'] }),
+  ],
+  dove: (a) => [ // the white chest with its red "bleeding heart" patch
+    P('body', 'disc', onBody([0, 0.1, 1], 0.006), [0.5, 0.42], a.belly, { normal: norm([0, 0.1, 1]), line: false }),
+    P('body', 'disc', onBody([0, 0.1, 1], 0.012), [0.13, 0.17], a.accent, { normal: norm([0, 0.1, 1]), line: false }),
+  ],
+  rooster: (a) => [ // golden neck feathers over the dark green chest
+    P('body', 'ball', onBody([0, -0.3, 1], -0.22), [0.6, 0.4, 0.32], a.belly, { line: false }),
+    ...[-0.6, -0.3, 0, 0.3, 0.6].map((x) => P('body', 'cone', onBody([x, 0.75, 0.55], -0.02), [0.1, 0.32], '#f0a830', { dir: norm([x * 0.4, -1, 0.35]) })),
+  ],
+  spotdeer: (a) => [[-0.7, 0.1, 0.2], [0.7, 0.1, 0.2], [-0.75, -0.25, -0.1], [0.75, -0.25, -0.1], [-0.5, 0.4, -0.5], [0.5, 0.4, -0.5], [-0.3, 0.6, -0.6], [0.3, 0.6, -0.6], [-0.85, 0.2, -0.3], [0.85, 0.2, -0.3]]
+    .map(([x, y, z]) => P('body', 'disc', onBody([x, y, z], 0.004), [0.06, 0.06], a.accent, { normal: norm([x, y, z]), line: false })),
+  pheasant: (a) => [-2, -1, 0, 1, 2].flatMap((i) => { // shining eyespots on the fanned tail
+    const d = norm([i * 0.3, 0.1, -1]), spot = add(d.map((v) => v * 0.52), [0, 0.05, 0]);
+    return [
+      P('tail', 'disc', spot, [0.09, 0.09], '#c8b898', { normal: [0, 1, 0], line: false }),
+      P('tail', 'disc', add(spot, [0, 0.006, 0]), [0.05, 0.05], a.accent, { normal: [0, 1, 0], line: false }),
+    ];
+  }),
   deer: () => [0.22, 0.02].map((y) => P('body', 'arc', onBody([0, y, 1], 0.004), [0.3, 0.035, Math.PI * 0.6], '#fffaf0', { normal: norm([0, y, 1]), spin: -Math.PI * 0.8, line: false })),
 };
 
@@ -233,6 +314,14 @@ export const BUILDS = {
   wartypig: { feet: 'hoof', tail: 'curl', coat: 'fur', shag: 0.5 },
   colugo: { feet: 'paw', tail: 'flap', coat: 'fur', shag: 0.45 },
   hornbill: { feet: 'bird', tail: 'fan', wings: true, coat: 'feather', shag: 0, feetColor: '#4a4448' },
+  flyingfox: { feet: 'claw', tail: 'stub', coat: 'fur', shag: 0.5 },
+  leopardcat: { feet: 'paw', tail: 'thin', coat: 'fur', shag: 0.3 },
+  hawksbill: { feet: 'paw', tail: 'stub', coat: 'scale', shag: 0 },
+  pheasant: { feet: 'bird', tail: 'fan', wings: true, coat: 'feather', shag: 0, feetColor: '#5a5a62' },
+  dove: { feet: 'bird', tail: 'fan', wings: true, coat: 'feather', shag: 0, feetColor: '#c86a7a' },
+  junglefowl: { feet: 'bird', tail: 'fan', wings: true, coat: 'feather', shag: 0, feetColor: '#8a8a7a' },
+  dugong: { feet: 'paw', tail: 'flap', coat: 'skin', shag: 0 },
+  spotdeer: { feet: 'hoof', tail: 'stub', coat: 'fur', shag: 0.25 },
 };
 
 export const FEET = {
