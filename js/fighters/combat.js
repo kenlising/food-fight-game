@@ -1,12 +1,12 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Attacking, flying food, damage and knockouts.
-import { FIGHTER, RING, ULT, MELEE } from '../core/config.js';
+import { FIGHTER, RING, ULT, MELEE, DUAL } from '../core/config.js';
 import { pushOutOfSolids, lineOfSight } from '../world/map.js';
 import { emit } from '../core/events.js';
 import { angleDiff, clamp, distXY, removeWhere, circleHitsRect, unit } from '../shared/math.js';
 import { FOODS, PAW } from '../items/foods.js';
 import { weaponPower } from '../items/quality.js';
-import { activeWeapon, autoSelect, wear } from '../items/inventory.js';
+import { activeWeapon, autoSelect, wear, isDualWield } from '../items/inventory.js';
 import { addWeaponLoot, addArmorLoot } from '../items/loot.js';
 import { absorbWithArmor, armorPieces, emptyArmor } from '../items/armor.js';
 import { isOutside, stormDps } from '../world/ring.js';
@@ -31,16 +31,19 @@ export function attack(world, f) {
   if (f.cooldown > 0 || f.eating || isBusy(f)) return false;
   autoSelect(f);
   const weapon = activeWeapon(f), type = weapon ? weapon.type : PAW, food = FOODS[type];
-  const power = (weapon ? weaponPower(weapon) : 1) * statMul(f, 'damage') * roleMul(f, `${food.role}Damage`);
-  f.cooldown = food.cooldown * statMul(f, 'cooldown') * roleMul(f, `${food.role}Cooldown`);
+  const dual = food.kind === 'melee' && isDualWield(f); // two of the same melee food: quicker, harder swings
+  const power = (weapon ? weaponPower(weapon) : 1) * statMul(f, 'damage') * roleMul(f, `${food.role}Damage`) * (dual ? DUAL.damage : 1);
+  f.cooldown = food.cooldown * statMul(f, 'cooldown') * roleMul(f, `${food.role}Cooldown`) * (dual ? DUAL.cooldown : 1);
   if (food.kind === 'drink') sip(world, f, type, food);
   else if (food.kind === 'trap') dropTrap(world, f, type, food);
   else {
     f.reveal = FIGHTER.revealTime;
-    if (food.kind === 'melee') swing(world, f, type, food, power);
+    if (food.kind === 'melee') swing(world, f, type, food, power, dual);
     else launch(world, f, type, food, power);
   }
-  if (weapon) wear(world, f, f.active, food.role === 'support' ? roleMul(f, 'supportWear') : 1);
+  // dual wielding swings each paw in turn, so both foods wear down evenly
+  if (dual) f.hand = 1 - (f.hand || 0);
+  if (weapon) wear(world, f, dual ? f.hand : f.active, food.role === 'support' ? roleMul(f, 'supportWear') : 1);
   return true;
 }
 
@@ -58,12 +61,12 @@ function dropTrap(world, f, type, food) {
 }
 
 /** A melee food lunges at a rival just out of reach: the nearest one in front, within the lunge. */
-function lunge(world, f, food) {
+function lunge(world, f, food, extra = 0) {
   let best = null, bestD = Infinity;
   for (const t of world.fighters) {
     if (!isFoe(f, t) || !canBeHit(t) || t.hidden) continue;
     const d = distXY(t.x, t.y, f.x, f.y) - t.r;
-    if (d <= food.range * 0.8 || d > food.range + MELEE.lunge || d >= bestD) continue;
+    if (d <= food.range * 0.8 || d > food.range + MELEE.lunge + extra || d >= bestD) continue;
     if (Math.abs(angleDiff(Math.atan2(t.y - f.y, t.x - f.x), f.angle)) > food.arc + MELEE.lungeArc || !lineOfSight(world, f.x, f.y, t.x, t.y)) continue;
     [best, bestD] = [t, d];
   }
@@ -91,21 +94,29 @@ function deflect(world, f, food) {
   }
 }
 
-function swing(world, f, type, food, power) {
+function swing(world, f, type, food, power, dual = false) {
   f.swing = FIGHTER.swingTime;
-  if (!food.natural) lunge(world, f, food);
+  const sneaky = f.hidden; // swinging out of hiding counts as a backstab
+  if (!food.natural) lunge(world, f, food, dual ? DUAL.lunge : 0);
   if (MELEE.deflect && !food.natural) deflect(world, f, food);
-  emit(world, 'swing', { id: f.id, x: f.x, y: f.y, angle: f.angle, range: food.range, food: type });
+  emit(world, 'swing', { id: f.id, x: f.x, y: f.y, angle: f.angle, range: food.range, food: type, dual });
+  let landed = false;
   for (const t of world.fighters) {
     if (!isFoe(f, t) || !canBeHit(t)) continue;
     const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
     if (d > food.range + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > food.arc) continue;
-    hurt(world, t, food.damage * power * highGround(world, f, t), f, food.name);
+    // dual wielders backstab: extra damage from behind the rival, or out of hiding
+    const back = dual && (sneaky || Math.abs(angleDiff(Math.atan2(dy, dx), t.angle)) < DUAL.backArc);
+    if (back) emit(world, 'backstab', { id: f.id, target: t.id, x: t.x, y: t.y });
+    hurt(world, t, food.damage * power * highGround(world, f, t) * (back ? DUAL.backstab : 1), f, food.name);
+    landed = true;
     // A pull (negative knockback) stops short of the attacker instead of flinging past.
     const force = food.knockback < 0 ? Math.max(food.knockback, -(d - f.r - t.r) * FIGHTER.knockDecay) : food.knockback;
     knock(t, dx / d, dy / d, force);
     if (food.stun) applyStatus(t, 'stun', food.stun, 0, f.id);
   }
+  // hit and run: a dual wielder who lands a hit gets a burst of speed to slip away
+  if (dual && landed) applyStatus(f, 'speed', DUAL.dashAfterHit);
 }
 
 /** Throws one shot, or a fan of pellets spread evenly around the aim. */
