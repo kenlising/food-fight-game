@@ -1,12 +1,13 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // One animal on the field: creation, timers, movement and dashing.
-import { FIGHTER, ULT, REVIVE } from '../core/config.js';
+import { FIGHTER, ULT, REVIVE, MELEE } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { unit } from '../shared/math.js';
-import { START_FOOD } from '../items/foods.js';
-import { createWeapon } from '../items/inventory.js';
+import { START_FOOD, FOODS } from '../items/foods.js';
+import { createWeapon, activeWeapon } from '../items/inventory.js';
 import { emptyArmor, armorMul } from '../items/armor.js';
 import { pushOutOfSolids } from '../world/map.js';
+import { slopeSpeed } from '../world/terrain.js';
 import { hasStatus, statMul } from './status.js';
 import { roleMul } from './roles.js';
 
@@ -21,7 +22,7 @@ export function createFighter(id, animal, x, y, { human = false, brain = null, n
     motion: null, eating: null, status: {},
     flash: 0, swing: 0, reveal: 0, stormTimer: 0, burnTimer: 0, burrowCooldown: 0,
     alive: true, hidden: false, kills: 0, place: 0,
-    air: null, downed: null, reviving: -1, solo: false, // riding or gliding in; knocked down; reviving a teammate (their id); split off from the team
+    air: null, downed: null, reviving: -1, solo: false, cards: [], recalling: null, // riding or gliding in; knocked down; reviving a teammate (their id); split off from the team
   };
 }
 
@@ -57,14 +58,17 @@ export function startDash(world, f, mx, my) {
   return true;
 }
 
+/** Holding a melee food makes you quicker on your feet. */
+const meleeStride = (f) => (FOODS[activeWeapon(f)?.type]?.role === 'melee' ? MELEE.speed : 1);
+
 export const moveSpeed = (f) =>
-  f.animal.speed * FIGHTER.speedScale * roleMul(f, 'moveSpeed') * statMul(f, 'speed') * armorMul(f, 'speed') * (f.dashTime > 0 ? FIGHTER.dashBoost : 1) * (f.eating ? FIGHTER.eatSlow : 1) * (f.downed ? REVIVE.crawl : 1);
+  meleeStride(f) * f.animal.speed * FIGHTER.speedScale * roleMul(f, 'moveSpeed') * statMul(f, 'speed') * armorMul(f, 'speed') * (f.dashTime > 0 ? FIGHTER.dashBoost : 1) * (f.eating ? FIGHTER.eatSlow : 1) * (f.downed ? REVIVE.crawl : 1);
 
 /** Moves one step and returns how far it went versus how far it tried to go. */
 export function moveFighter(world, f, mx, my, dt) {
   if (hasStatus(f, 'stun')) mx = my = 0;
   if (f.dashTime > 0) ({ x: mx, y: my } = f.dashDir);
-  const speed = moveSpeed(f), ox = f.x, oy = f.y;
+  const [ux, uy] = unit(mx, my), speed = moveSpeed(f) * (ux || uy ? slopeSpeed(world, f.x, f.y, ux, uy) : 1), ox = f.x, oy = f.y;
   f.x += (mx * speed + f.kx) * dt;
   f.y += (my * speed + f.ky) * dt;
   const decay = Math.exp(-FIGHTER.knockDecay * dt);
