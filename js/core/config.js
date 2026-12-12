@@ -8,11 +8,11 @@ export const FIGHTER_COUNT = 8; // in a solo match
 // Everything on the field (props, cover, loot, the ring) grows with the area, so a big map
 // feels as full as a small one. Teammates can't hurt each other; the last team standing wins.
 export const MODES = {
-  solo: { label: 'Solo', teams: 8, teamSize: 1, scale: 1.6 },
-  trio: { label: '3 vs 3', teams: 2, teamSize: 3, scale: 1.5 },
-  quad: { label: '4 vs 4', teams: 2, teamSize: 4, scale: 1.6 },
-  five: { label: '5 vs 5', teams: 2, teamSize: 5, scale: 1.7 },
-  squads: { label: 'Squads: 12 teams of 5', teams: 12, teamSize: 5, scale: 3 },
+  solo: { label: 'Solo', teams: 8, teamSize: 1, scale: 2.1 },
+  trio: { label: '3 vs 3', teams: 2, teamSize: 3, scale: 1.9 },
+  quad: { label: '4 vs 4', teams: 2, teamSize: 4, scale: 2 },
+  five: { label: '5 vs 5', teams: 2, teamSize: 5, scale: 2.2 },
+  squads: { label: 'Squads: 12 teams of 5', teams: 12, teamSize: 5, scale: 3.6 },
 };
 export const DEFAULT_MODE = 'solo';
 /** A team mode's field is this many pixels across. */
@@ -42,6 +42,7 @@ export const FIGHTER = {
 export const RING = {
   radii: [1900, 1250, 850, 560, 340, 180, 70],
   shrinkTime: 24,
+  timeGrowth: 0.6, // on a bigger field the waits and shrinks take longer, by (field scale) to this power
   closeSpeed: 4, // after the final circle's wait, it keeps closing this many pixels a second, so every match ends
   firstWait: 45,
   minWait: 16,
@@ -90,7 +91,8 @@ export const ARMOR_LOOT = { start: 9, max: 12, chance: 0.15, level2Chance: 0.2 }
 export const CHEF = { firstArrive: 25, stay: 30, away: 18, uses: 4, reach: 60, radius: 26 };
 
 // For the first seconds CPUs focus on grabbing food and only fight whoever comes close.
-export const CALM_START = { time: 20, sight: 280 };
+// roam: for the first roamPhases ring phases, CPUs explore this far around where they are instead of crowding the middle
+export const CALM_START = { time: 45, sight: 280, roam: 650, roamPhases: 2 };
 
 // Bot skill is aim accuracy and lead (0 to 1), react multiplies how long they
 // take to start shooting a new target, sight is how far they can spot you.
@@ -107,13 +109,20 @@ export const DEFAULT_DIFFICULTY = 'normal';
 // a thrower must stand to hit highGroundBonus times as hard.
 // Cliffs: raised plateaus (mesas) with sheer rock sides, only climbable up their ramp. mesaHeight:
 // how tall; ramp: the ramp's length; rampHalf: half its width as an angle; foot: the cliff's thickness.
-export const CLIFF = { mesaHeight: [190, 240], radius: [170, 260], ramp: 280, rampHalf: 0.3, foot: 22, below: 30 };
+export const CLIFF = { mesaHeight: [190, 240], radius: [170, 260], ramp: 280, rampHalf: 0.3, foot: 22, below: 30,
+  // stepping off a drop this high (px) opens the banana leaf: you float down at glideFall px a second, a little quicker on your feet
+  glideFrom: 60, glideFall: 110, glideSpeed: 1.15 };
 export const TERRAIN = { cell: 40, rim: 160, pad: 70, eye: 30, uphill: 0.7, uphillMax: 0.35, downhill: 0.5, downhillMax: 0.15, highGround: 40, highGroundBonus: 1.15 };
 
 // Melee foods hold their own against throwers: you move faster holding one, a swing lunges at a
 // rival just out of reach (lunge: extra reach in pixels; lungeArc: extra aim leeway), and a swing
 // knocks flying food back the way it came (deflect: true).
 export const MELEE = { speed: 1.14, lunge: 120, lungeArc: 0.35, deflect: true, graze: 6 }; // graze: extra hit leeway for thrown food (px)
+// Dual wielding: two of the same melee food, one in each paw. A hit-and-run assassin's kit to close
+// the gap on ranged food: quicker swings (cooldown), a longer lunge (px), quicker feet (speed), a burst
+// of speed after a hit to get away (dashAfterHit seconds), and extra damage hitting a rival from
+// behind or out of hiding (backstab; behind = within backArc radians of their back).
+export const DUAL = { cooldown: 0.7, damage: 1.1, lunge: 70, speed: 1.08, dashAfterHit: 0.9, backstab: 1.4, backArc: 1.2 };
 
 // The drop-in: everyone rides the Fiesta Balloon across the field, jumps, and glides down.
 // height: how high the balloon flies; speed: how fast it crosses (px/s); fall: how fast a glider
