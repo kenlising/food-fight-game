@@ -66,9 +66,11 @@ export function seedLoot(world) {
 export function nearestLoot(world, f, kind, maxDist, accept = () => true) {
   let best = null, bestD = maxDist;
   for (const item of world.loot) {
-    if (item.kind !== kind || !accept(item)) continue;
-    const d = distXY(item.x, item.y, f.x, f.y);
-    if (d < bestD) [best, bestD] = [item, d];
+    if (item.kind !== kind) continue;
+    const dx = item.x - f.x, dy = item.y - f.y;
+    if (dx >= bestD || dx <= -bestD || dy >= bestD || dy <= -bestD) continue; // cheap checks first: most loot is far away
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < bestD && accept(item)) [best, bestD] = [item, d];
   }
   return best;
 }
@@ -116,8 +118,9 @@ function wearArmor(world, f, piece) {
 
 /** Walking over loot: lunchboxes open, food fills an empty slot, and better armor goes on. */
 export function collectLoot(world, f) {
+  const reach = f.r + LOOT.reach;
   removeWhere(world.loot, (item) => {
-    if (distXY(item.x, item.y, f.x, f.y) > f.r + LOOT.reach) return false;
+    if (Math.abs(item.x - f.x) > reach || Math.abs(item.y - f.y) > reach || distXY(item.x, item.y, f.x, f.y) > reach) return false;
     if (item.kind === 'box') {
       openBox(world, f);
       return true;
