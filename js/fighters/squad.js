@@ -23,7 +23,7 @@ export const landingSpot = (world, team) => world.squads?.[team]?.spot || world.
 /** How far along the balloon's route to jump to glide to (x, y): the closest point of the route. */
 export function jumpPoint(drop, x, y) {
   const vx = drop.bx - drop.ax, vy = drop.by - drop.ay, len2 = vx * vx + vy * vy || 1;
-  return clamp(((x - drop.ax) * vx + (y - drop.ay) * vy) / len2, 0.03, 0.97);
+  return clamp(((x - drop.ax) * vx + (y - drop.ay) * vy) / len2, (drop.enter ?? 0) + 0.01, (drop.exit ?? 1) - 0.01);
 }
 
 /** A ping from the balloon or the sky: the squad will land there. */
