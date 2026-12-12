@@ -7,7 +7,7 @@ import { START_FOOD, FOODS } from '../items/foods.js';
 import { createWeapon, activeWeapon } from '../items/inventory.js';
 import { emptyArmor, armorMul } from '../items/armor.js';
 import { pushOutOfSolids } from '../world/map.js';
-import { slopeSpeed } from '../world/terrain.js';
+import { slopeSpeed, keepOffCliffs } from '../world/terrain.js';
 import { hasStatus, statMul } from './status.js';
 import { roleMul } from './roles.js';
 
@@ -15,7 +15,7 @@ import { roleMul } from './roles.js';
 export function createFighter(id, animal, x, y, { human = false, brain = null, name = '', team = id } = {}) {
   return {
     id, animal, x, y, human, brain, name, team, lastHitBy: -1, lastHitAt: -99,
-    r: FIGHTER.radius, hp: animal.hp, maxHp: animal.hp,
+    r: FIGHTER.radius, hp: maxHpOf(animal), maxHp: maxHpOf(animal),
     vx: 0, vy: 0, kx: 0, ky: 0, angle: 0, aimDist: 300, moving: false,
     slots: [createWeapon(START_FOOD), null], active: 0, armor: emptyArmor(),
     cooldown: 0, dashCooldown: 0, dashTime: 0, dashDir: { x: 0, y: 0 }, skillCooldown: 0, ult: 0,
@@ -58,6 +58,9 @@ export function startDash(world, f, mx, my) {
   return true;
 }
 
+/** An animal's full health in a match (its listed hp, scaled up so fights last). */
+export const maxHpOf = (animal) => Math.round(animal.hp * FIGHTER.hpScale);
+
 /** Holding a melee food makes you quicker on your feet. */
 const meleeStride = (f) => (FOODS[activeWeapon(f)?.type]?.role === 'melee' ? MELEE.speed : 1);
 
@@ -74,6 +77,7 @@ export function moveFighter(world, f, mx, my, dt) {
   const decay = Math.exp(-FIGHTER.knockDecay * dt);
   f.kx *= decay;
   f.ky *= decay;
+  keepOffCliffs(world, f, ox, oy);
   pushOutOfSolids(world, f);
   f.vx = (f.x - ox) / dt;
   f.vy = (f.y - oy) / dt;
