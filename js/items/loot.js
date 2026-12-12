@@ -47,9 +47,11 @@ export function seedLoot(world) {
   }
   // Buildings have food and the odd armor piece lying around inside.
   for (const b of world.buildings || []) {
-    for (let i = 0; i < (BUILDINGS[b.kind]?.loot || 0); i++) {
-      const x = rng.range(b.x + 30, b.x + b.w - 30), y = rng.range(b.y + 30, b.y + b.h - 30);
-      if (!isClear(world, x, y, 16)) continue;
+    const def = BUILDINGS[b.kind], pad = Math.max(30, (def?.thick || 0) + 18); // stay clear of thick walls
+    for (let i = 0; i < (def?.loot || 0); i++) {
+      let x = 0, y = 0, tries = 0;
+      do { x = rng.range(b.x + pad, b.x + b.w - pad); y = rng.range(b.y + pad, b.y + b.h - pad); } while (!isClear(world, x, y, 16) && ++tries < 4);
+      if (tries >= 4) continue;
       if (rng.chance(0.25)) addArmorLoot(world, randomArmor(rng), x, y);
       else addWeaponLoot(world, createWeapon(rng.pick(FOOD_POOL), rollTier(rng)), x, y);
     }
