@@ -20,6 +20,7 @@ import { addPing, updatePings } from '../world/pings.js';
 import { knockOut, fighterById } from '../fighters/combat.js';
 import { startRevive, updateRevive } from '../fighters/revive.js';
 import { passLead, setSolo, setLandingSpot } from '../fighters/squad.js';
+import { pickUpCards, startRecall, updateRecall, updateCards } from '../world/recovery.js';
 
 /** inputs maps a human fighter's id to what that player wants to do this step. */
 export function stepWorld(world, inputs = {}) {
@@ -35,6 +36,7 @@ export function stepWorld(world, inputs = {}) {
   }
   updateAirdrops(world, dt);
   updatePings(world, dt);
+  updateCards(world, dt);
   for (const f of world.fighters) if (f.alive) updateFighter(world, f, dt, inputs[f.id]);
   separateFighters(world.fighters);
   updateShots(world, dt);
@@ -74,6 +76,7 @@ function updateFighter(world, f, dt, rawIntent) {
   const intent = intentFor(world, f, rawIntent, dt);
   act(world, f, intent);
   if (f.reviving >= 0) updateRevive(world, f, intent.fire, dt);
+  if (f.recalling) updateRecall(world, f, intent.fire, dt);
   if (!updateMotion(world, f, dt)) {
     const step = moveFighter(world, f, intent.mx, intent.my, dt);
     if (f.brain) trackStuck(f.brain, step, dt, world.rng);
@@ -102,7 +105,8 @@ function act(world, f, it) {
   if (it.slot >= 0) selectSlot(f, it.slot);
   if (it.drop) dropActive(world, f);
   if (it.ping) addPing(world, f, it.pingX, it.pingY);
-  if (it.grab && !startRevive(world, f) && !visitChef(world, f)) grabNearest(world, f);
+  // grab does the most useful thing in reach: revive, pick up a lunch card, cook at a kitchen, see the chef, then food
+  if (it.grab && !startRevive(world, f) && !pickUpCards(world, f) && !startRecall(world, f) && !visitChef(world, f)) grabNearest(world, f);
   if (it.eat) startEating(world, f);
   if (it.skill) useSkill(world, f);
   if (it.ult) useUlt(world, f);
