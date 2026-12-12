@@ -122,4 +122,92 @@ export const ENCYCLOPEDIA = {
       'Its seed-spreading helps forests regrow.',
     ],
   },
+  flyingfox: {
+    title: 'Golden-crowned flying fox', local: 'Kabog', scientific: 'Acerodon jubatus', status: 'Endangered',
+    home: 'Forests across the Philippines',
+    desc: 'A giant fruit bat with a golden crown of fur, found only in the Philippines.',
+    facts: [
+      'It is one of the biggest bats in the world, with wings that can spread about 1.7 metres.',
+      'It eats fruit, especially figs, and spreads the seeds as it flies, helping forests regrow.',
+      'By day it rests in big colonies, often sharing the roost with large flying foxes.',
+      'It is found only in the Philippines.',
+    ],
+  },
+  leopardcat: {
+    title: 'Philippine leopard cat', local: 'Maral', scientific: 'Prionailurus bengalensis', status: 'Least Concern (the species)',
+    home: 'Forests and farms of Palawan, Panay, Negros and Cebu',
+    desc: 'A small spotted wild cat, about the size of a house cat.',
+    facts: [
+      'It is the only wild cat in the Philippines.',
+      'It helps farmers by hunting rats in rice and sugarcane fields.',
+      'It is a good swimmer, unlike most cats.',
+      'It hunts mostly at night.',
+    ],
+  },
+  hawksbill: {
+    title: 'Hawksbill sea turtle', local: 'Pawikan', scientific: 'Eretmochelys imbricata', status: 'Critically Endangered',
+    home: 'Coral reefs and nesting beaches around the Philippines',
+    desc: 'A sea turtle with a narrow, pointed beak and a shell of beautiful overlapping plates.',
+    facts: [
+      'Its pointed beak, like a hawk’s, gives it its name.',
+      'It eats sponges on coral reefs, which helps keep reefs healthy.',
+      'Females come back to the same beaches where they hatched to lay their eggs.',
+      'Its shell was once made into "tortoiseshell" jewellery; that trade is now banned worldwide.',
+    ],
+  },
+  pheasant: {
+    title: 'Palawan peacock-pheasant', local: 'Tandikan', scientific: 'Polyplectron napoleonis', status: 'Vulnerable',
+    home: 'Lowland forests of Palawan',
+    desc: 'A shy forest bird; the male shines blue-green and has eyespots on his tail.',
+    facts: [
+      'To show off, the male fans out his tail and its shining eyespots.',
+      'Only males have the shiny crest; females are brown and hard to spot.',
+      'It lives on the forest floor and would rather run than fly.',
+      'It is found only on Palawan.',
+    ],
+  },
+  dove: {
+    title: 'Luzon bleeding-heart', local: 'Puñalada', scientific: 'Gallicolumba luzonica', status: 'Near Threatened',
+    home: 'Forest floors of Luzon and Polillo',
+    desc: 'A shy ground dove with a red patch on its white chest that looks just like a wound.',
+    facts: [
+      'Its local name, puñalada, means a stab with a dagger, because of the red patch.',
+      'It spends most of its time walking on the forest floor and flies only short distances.',
+      'It eats seeds, berries and small insects it finds among fallen leaves.',
+      'It is found only in the Philippines.',
+    ],
+  },
+  junglefowl: {
+    title: 'Red junglefowl', local: 'Labuyo', scientific: 'Gallus gallus', status: 'Least Concern',
+    home: 'Forest edges across the Philippines',
+    desc: 'The wild bird that all farm chickens come from.',
+    facts: [
+      'Every chicken in the world is descended from the red junglefowl.',
+      'Roosters have sharp spurs on the backs of their legs for fighting.',
+      'Unlike most farm chickens, it can fly well enough to roost up in trees.',
+      'Roosters crow loudly at dawn to claim their patch of forest.',
+    ],
+  },
+  dugong: {
+    title: 'Dugong', local: 'Duyong', scientific: 'Dugong dugon', status: 'Vulnerable',
+    home: 'Shallow seagrass beds, such as around Palawan',
+    desc: 'A gentle "sea cow" that grazes on underwater meadows of seagrass.',
+    facts: [
+      'It eats only seagrass, up to dozens of kilograms a day.',
+      'Its closest living relatives are elephants, not whales or seals.',
+      'Sailors long ago may have mistaken dugongs for mermaids.',
+      'It must come up to breathe, usually every few minutes.',
+    ],
+  },
+  spotdeer: {
+    title: 'Visayan spotted deer', local: 'Usa', scientific: 'Rusa alfredi', status: 'Endangered',
+    home: 'Forests of Panay and Negros',
+    desc: 'A small, dark-brown deer covered in pale spots: one of the rarest deer in the world.',
+    facts: [
+      'It now lives wild only on the islands of Panay and Negros.',
+      'It is mostly active at dawn, dusk and night.',
+      'Only the males grow antlers.',
+      'It is found only in the Philippines.',
+    ],
+  },
 };
