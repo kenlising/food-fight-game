@@ -19,13 +19,30 @@ import { addWeaponLoot, addArmorLoot, addBoxLoot } from '../items/loot.js';
 import { jumpPoint } from '../fighters/squad.js';
 import { isClear } from './map.js';
 
-/** The balloon's straight route across the field, passing near the middle at a random angle. */
-export function planDrop(rng, size) {
-  const a = rng.angle(), mid = size / 2, side = rng.range(-0.15, 0.15) * size, half = size * 0.62;
-  const cx = mid - Math.sin(a) * side, cy = mid + Math.cos(a) * side;
+/**
+ * The balloon's straight route across the field at a random angle, passing near the middle of
+ * the first ring. enter and exit: the stretch of the route (0 to 1) over the field and inside
+ * the ring. Animals can jump any time in that stretch; at its end everyone still on board jumps.
+ */
+export function planDrop(rng, size, ring = { x: size / 2, y: size / 2, r: size }) {
+  const a = rng.angle(), side = rng.range(-0.15, 0.15) * Math.min(ring.r, size), half = size * 0.75;
+  const cx = ring.x - Math.sin(a) * side, cy = ring.y + Math.cos(a) * side;
   const ax = cx - Math.cos(a) * half, ay = cy - Math.sin(a) * half, bx = cx + Math.cos(a) * half, by = cy + Math.sin(a) * half;
-  return { ax, ay, bx, by, x: ax, y: ay, angle: a, t: 0, time: (half * 2) / DROP.speed, done: false, landedAt: -1 };
+  const over = (k) => {
+    const x = ax + (bx - ax) * k, y = ay + (by - ay) * k;
+    return x > DROP.edge && y > DROP.edge && x < size - DROP.edge && y < size - DROP.edge && distXY(x, y, ring.x, ring.y) < ring.r * 0.97;
+  };
+  let enter = 0, exit = 1;
+  while (enter < 1 && !over(enter)) enter += 0.005;
+  while (exit > enter && !over(exit)) exit -= 0.005;
+  if (exit <= enter) [enter, exit] = [0.2, 0.8]; // can't happen with a sane ring, but never trap anyone on board
+  // the balloon starts a little before it reaches the field, so there's a moment to look around
+  const lead = Math.max(0, enter - 0.06), total = (half * 2) / DROP.speed;
+  return { ax, ay, bx, by, x: ax, y: ay, angle: a, t: lead * total, time: total, enter, exit, done: false, landedAt: -1 };
 }
+
+/** Can riders jump yet? Only while the balloon is over the field, inside the ring. */
+export const canJump = (drop) => Boolean(drop) && !drop.done && dropProgress(drop) >= drop.enter && dropProgress(drop) <= drop.exit;
 
 /**
  * Landing spots for CPU teams, spread as far from each other as the field allows (each new spot
@@ -55,9 +72,9 @@ export function board(f, drop) {
   [f.x, f.y, f.angle] = [drop.x, drop.y, drop.angle];
 }
 
-/** Leaves the balloon (only while riding). Returns true if the fighter jumped. */
-export function jump(world, f) {
-  if (f.air?.phase !== 'ride') return false;
+/** Leaves the balloon (only while riding, over the field). Returns true if the fighter jumped. */
+export function jump(world, f, forced = false) {
+  if (f.air?.phase !== 'ride' || (!forced && !canJump(world.drop))) return false;
   f.air.phase = 'glide';
   emit(world, 'jump', { id: f.id, x: f.x, y: f.y });
   return true;
@@ -71,7 +88,7 @@ export function updateDrop(world, dt) {
   const k = dropProgress(d);
   d.x = d.ax + (d.bx - d.ax) * k;
   d.y = d.ay + (d.by - d.ay) * k;
-  if (k >= 1) for (const f of world.fighters) if (f.alive && f.air?.phase === 'ride') jump(world, f); // end of the line: everyone out
+  if (k >= d.exit) for (const f of world.fighters) if (f.alive && f.air?.phase === 'ride') jump(world, f, true); // leaving the ring: everyone out
   if (world.fighters.every((f) => !f.air)) {
     d.done = true;
     d.landedAt = world.time;
@@ -85,10 +102,13 @@ export function updateAir(world, f, intent, dt) {
   const d = world.drop;
   if (f.air.phase === 'ride') {
     [f.x, f.y] = [d.x, d.y];
-    if (intent.dash || intent.fire) jump(world, f);
+    if (intent.dash || intent.fire || intent.grab) jump(world, f);
     return;
   }
-  const [mx, my] = unit(intent.mx, intent.my), speed = f.animal.speed * FIGHTER.speedScale * DROP.glideSpeed;
+  let [mx, my] = unit(intent.mx, intent.my);
+  const spot = f.human && !mx && !my && !f.solo && world.squads?.[f.team]?.spot;
+  if (spot && distXY(spot.x, spot.y, f.x, f.y) > 30) [mx, my] = unit(spot.x - f.x, spot.y - f.y); // hands off: glide to the squad's landing spot
+  const speed = f.animal.speed * FIGHTER.speedScale * DROP.glideSpeed;
   f.x = clamp(f.x + mx * speed * dt, f.r, world.size - f.r);
   f.y = clamp(f.y + my * speed * dt, f.r, world.size - f.r);
   if (mx || my) f.angle = Math.atan2(my, mx);
