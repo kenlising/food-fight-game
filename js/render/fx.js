@@ -102,12 +102,15 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
       case 'skill': ring(fx, e.x, e.y, 90, '#fff'); play('skill', e); break;
       case 'ult': ring(fx, e.x, e.y, 160, '#a46be8'); burst(fx, e.x, e.y, '#c9a8f0', 20, 220, 6); play('secret', e); break;
       case 'jump': play('dash', e); break;
+      case 'glide': burst(fx, e.x, e.y, '#8fd06a', 8, 110, 4); play('dash', e); break;
+      case 'glideLand': burst(fx, e.x, e.y, '#c8a070', 8, 130, 4); break;
       case 'touchdown': ring(fx, e.x, e.y, 60, '#ffffff'); burst(fx, e.x, e.y, '#c8a070', 10, 160, 5); if (e.id === viewerId) audio.play('swing'); break;
       case 'down': burst(fx, e.x, e.y, '#ff5a3a', 14, 180, 5); play('ko', e); if (e.by === viewerId) markHit(fx, 'down'); break;
       case 'revived': ring(fx, e.x, e.y, 70, '#7be05a'); burst(fx, e.x, e.y, '#7be05a', 14, 140, 5); play('heal', e); break;
       case 'recalled': ring(fx, e.x, e.y, 110, '#ff8a3a'); burst(fx, e.x, e.y, '#ffd23a', 20, 180, 6); play('heal', e); break;
       case 'cardTaken': play('pickup', e); break;
       case 'lunge': burst(fx, e.tx, e.ty, '#ffffff', 8, 120, 4); break;
+      case 'backstab': burst(fx, e.x, e.y, '#ff4a6a', 12, 170, 5); if (e.id === viewerId) markHit(fx, 'down'); break;
       case 'deflect': ring(fx, e.x, e.y, 36, '#ffffff'); play('block', e); break;
       case 'airdropIncoming': audio.play('secret'); break;
       case 'airdropLanded': ring(fx, e.x, e.y, 120, '#ffd23a'); burst(fx, e.x, e.y, '#ffd23a', 24, 260, 6); play('boom', e); break;
@@ -119,7 +122,7 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
       default: break;
     }
     if (label) {
-      const color = e.type === 'power' ? (e.good ? '#ffd23a' : '#d8a0ff') : e.type === 'healed' ? '#7be05a' : e.type === 'upgrade' ? '#ffd23a' : e.type === 'ult' ? '#e2ccff' : '#fff';
+      const color = e.type === 'power' ? (e.good ? '#ffd23a' : '#d8a0ff') : e.type === 'healed' ? '#7be05a' : e.type === 'upgrade' ? '#ffd23a' : e.type === 'ult' ? '#e2ccff' : e.type === 'backstab' ? '#ff8aa0' : '#fff';
       float(fx, e.x, e.y - 40, label, color);
     }
   }
