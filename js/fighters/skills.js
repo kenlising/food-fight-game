@@ -15,6 +15,9 @@ import { isBusy, isFoe, knock } from './fighter.js';
 import { applyStatus, STATUSES } from './status.js';
 
 const others = (world, f) => world.fighters.filter((t) => t.alive && !t.air && isFoe(f, t));
+/** You and your standing teammates within range (knocked-down ones need a revive instead). */
+const friendsAt = (world, f, x, y, range) => world.fighters.filter((t) => t.alive && !t.air && !t.downed && !isFoe(f, t) && distXY(t.x, t.y, x, y) <= range);
+const friendsNear = (world, f, range) => friendsAt(world, f, f.x, f.y, range);
 
 /** Rivals within range, nearest first, optionally only inside a cone in front. */
 function rivalsNear(world, f, range, arc = Math.PI) {
@@ -173,6 +176,108 @@ export const SKILLS = {
     },
     botWants: (world, f) => f.hp < f.maxHp * 0.6 || Object.keys(f.status).some((n) => !STATUSES[n].good),
   },
+  // ---- Golden-crowned flying fox ----
+  figdrop: {
+    name: 'Fig drop', cooldown: 13, range: 320, radius: 150, heal: 20,
+    desc: 'Drops ripe figs where you aim: +20 health for you or any teammate near the spot.',
+    use(world, f) {
+      const d = f.human ? clamp(f.aimDist, 0, this.range) : 0; // CPUs drop them on themselves and whoever is close
+      const x = clamp(f.x + Math.cos(f.angle) * d, 0, world.size), y = clamp(f.y + Math.sin(f.angle) * d, 0, world.size);
+      emit(world, 'boom', { x, y, r: this.radius * 0.5, food: 'smoothie' });
+      for (const t of friendsAt(world, f, x, y, this.radius)) t.hp = Math.min(t.maxHp, t.hp + this.heal);
+      return true;
+    },
+    botWants: (world, f) => friendsNear(world, f, 150).some((t) => t.hp < t.maxHp * 0.7),
+  },
+  // ---- Philippine leopard cat ----
+  pounce: {
+    name: 'Pounce', cooldown: 9, range: 300, time: 0.3, radius: 58, damage: 24, stun: 0.35,
+    desc: 'Springs onto the rival nearest your aim and lands claws-first. With nobody close, leaps to where you aim.',
+    use(world, f) {
+      const ax = f.x + Math.cos(f.angle) * f.aimDist, ay = f.y + Math.sin(f.angle) * f.aimDist;
+      const t = rivalsNear(world, f, this.range).filter((r) => lineOfSight(world, f.x, f.y, r.x, r.y))
+        .sort((a, b) => distXY(a.x, a.y, ax, ay) - distXY(b.x, b.y, ax, ay))[0];
+      const land = { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name };
+      if (!t) { startLeap(world, f, this.range, this.time, land); return true; }
+      const d = distXY(t.x, t.y, f.x, f.y) || 1, gap = (f.r + t.r) * 0.6;
+      f.angle = Math.atan2(t.y - f.y, t.x - f.x);
+      f.motion = { kind: 'leap', t: 0, time: this.time, fromX: f.x, fromY: f.y, toX: t.x - ((t.x - f.x) / d) * gap, toY: t.y - ((t.y - f.y) / d) * gap, land };
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d > 90 && d < 290,
+  },
+  // ---- Hawksbill sea turtle ----
+  tidewave: {
+    name: 'Tide wave', cooldown: 10, range: 210, arc: 0.75, damage: 10, force: 560, slow: 2,
+    desc: 'Sweeps its big front flippers: a wave that shoves rivals in front away and slows them.',
+    use(world, f) {
+      emit(world, 'boom', { x: f.x + Math.cos(f.angle) * 100, y: f.y + Math.sin(f.angle) * 100, r: 100, food: 'soda' });
+      for (const t of rivalsNear(world, f, this.range, this.arc)) {
+        const d = distXY(t.x, t.y, f.x, f.y) || 1;
+        hurt(world, t, this.damage, f, this.name);
+        knock(t, (t.x - f.x) / d, (t.y - f.y) / d, this.force);
+        applyStatus(t, 'slow', this.slow);
+      }
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d < 190,
+  },
+  // ---- Palawan peacock-pheasant ----
+  forestdash: {
+    name: 'Forest-floor dash', cooldown: 9, time: 0.35, speed: 720, force: 260, boost: 3,
+    desc: 'Darts off along the forest floor, running rather than flying, then stays quick for 3 seconds.',
+    use(world, f) {
+      applyStatus(f, 'speed', this.boost);
+      startRoll(f, { time: this.time, speed: this.speed, force: this.force, push: 'side', name: this.name });
+      return true;
+    },
+    botWants: (world, f, t, d) => t && (f.hp < f.maxHp * 0.45 || (d > 220 && d < 480)),
+  },
+  // ---- Luzon bleeding-heart dove ----
+  gentlecoo: {
+    name: 'Gentle coo', cooldown: 13, radius: 240, heal: 10,
+    desc: 'A soft, calming coo: you and teammates nearby shake off every bad effect and get +10 health.',
+    use(world, f) {
+      for (const t of friendsNear(world, f, this.radius)) {
+        for (const name in t.status) if (!STATUSES[name].good) delete t.status[name];
+        t.hp = Math.min(t.maxHp, t.hp + this.heal);
+      }
+      return true;
+    },
+    botWants: (world, f) => friendsNear(world, f, 240).some((t) => t.hp < t.maxHp * 0.7 || Object.keys(t.status).some((n) => !STATUSES[n].good)),
+  },
+  // ---- Red junglefowl ----
+  spurkick: {
+    name: 'Spur kick', cooldown: 7, range: 170, time: 0.24, radius: 70, damage: 20, stun: 0.3,
+    desc: 'Flutters up and kicks with the sharp spurs on its legs, landing where you aim.',
+    use(world, f) {
+      startLeap(world, f, this.range, this.time, { radius: this.radius, damage: this.damage, stun: this.stun, name: this.name });
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d > 50 && d < 170,
+  },
+  // ---- Dugong ----
+  seagrass: {
+    name: 'Seagrass snack', cooldown: 12, time: 5, heal: 5, shield: 35,
+    desc: 'Grazes like a sea cow on seagrass: heals 25 over 5 seconds behind a 35-damage shield of blubber.',
+    use(world, f) {
+      applyStatus(f, 'regen', this.time, this.heal);
+      applyStatus(f, 'shield', this.time, this.shield);
+      return true;
+    },
+    botWants: (world, f, t) => f.hp < f.maxHp * 0.65 || (t && f.flash > 0),
+  },
+  // ---- Visayan spotted deer ----
+  bound: {
+    name: 'Bound away', cooldown: 8, range: 400, time: 0.4, hide: 1.5,
+    desc: 'Bounds far over everything, then slips out of sight for a moment into the forest edge.',
+    use(world, f) {
+      startLeap(world, f, this.range, this.time, null);
+      applyStatus(f, 'invisible', this.hide);
+      return true;
+    },
+    botWants: (world, f, t) => t && f.hp < f.maxHp * 0.45,
+  },
 };
 
 // Ultimates charge up from 0 to ULT.charge (see core/config.js) and empty when used.
@@ -311,6 +416,98 @@ export const ULTS = {
       return true;
     },
     botWants: (world, f, t, d) => t && d < 160,
+  },
+  colonyroost: {
+    name: 'Colony roost', radius: 280, time: 6, heal: 4, shield: 30,
+    desc: 'Calls the whole roost in: you and teammates nearby heal over 6 seconds behind a 30-damage shield of wings.',
+    use(world, f) {
+      for (const t of friendsNear(world, f, this.radius)) {
+        applyStatus(t, 'regen', this.time, this.heal);
+        applyStatus(t, 'shield', this.time, this.shield);
+      }
+      return true;
+    },
+    botWants: (world, f, t) => (t && f.hp < f.maxHp * 0.6) || friendsNear(world, f, 280).some((m) => m.hp < m.maxHp * 0.5),
+  },
+  nightprowl: {
+    name: 'Night prowl', time: 6, hide: 3,
+    desc: 'Hunts like a cat at night: unseen for 3 seconds, and for 6 sees hidden rivals, runs fast and hits harder.',
+    use(world, f) {
+      applyStatus(f, 'invisible', this.hide);
+      for (const s of ['keen', 'speed', 'power']) applyStatus(f, s, this.time);
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d < 380,
+  },
+  homebeach: {
+    name: 'Home beach', time: 6, heal: 30, shield: 70,
+    desc: 'Finds its way back to the beach where it hatched: +30 health, a 70-damage shell shield, and nothing can push or daze it for 6 seconds.',
+    use(world, f) {
+      f.hp = Math.min(f.maxHp, f.hp + this.heal);
+      applyStatus(f, 'shield', this.time, this.shield);
+      applyStatus(f, 'unstoppable', this.time);
+      return true;
+    },
+    botWants: (world, f, t) => t && f.hp < f.maxHp * 0.55,
+  },
+  taildisplay: {
+    name: 'Tail display', radius: 320, weak: 5, slow: 3, reveal: 6, time: 5,
+    desc: 'Fans out its shining eyespot tail: rivals nearby are dazzled (weaker, slower, can’t hide) while you dash off quick.',
+    use(world, f) {
+      const targets = rivalsNear(world, f, this.radius);
+      if (!targets.length) return false;
+      emit(world, 'boom', { x: f.x, y: f.y, r: 120, food: 'candycane' });
+      for (const t of targets) {
+        applyStatus(t, 'weak', this.weak);
+        applyStatus(t, 'slow', this.slow);
+        applyStatus(t, 'stinky', this.reveal);
+      }
+      applyStatus(f, 'speed', this.time);
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d < 300,
+  },
+  groundcover: {
+    name: 'Ground cover', radius: 280, hide: 3, time: 5, heal: 4,
+    desc: 'Leads everyone into the undergrowth, as a forest-floor dove does: you and teammates nearby vanish for 3 seconds and heal for 5.',
+    use(world, f) {
+      for (const t of friendsNear(world, f, this.radius)) {
+        applyStatus(t, 'invisible', this.hide);
+        applyStatus(t, 'regen', this.time, this.heal);
+      }
+      return true;
+    },
+    botWants: (world, f, t) => (t && f.hp < f.maxHp * 0.5) || friendsNear(world, f, 280).some((m) => m.hp < m.maxHp * 0.4),
+  },
+  dawncrow: {
+    name: 'Dawn crow', radius: 300, stun: 0.8, time: 6,
+    desc: 'The loudest wake-up call in the forest: dazes every rival nearby, then 6 seconds of harder, faster attacks.',
+    use(world, f) {
+      for (const t of rivalsNear(world, f, this.radius)) applyStatus(t, 'stun', this.stun, 0, f.id);
+      for (const s of ['power', 'rapid']) applyStatus(f, s, this.time);
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d < 260,
+  },
+  bodyslam: {
+    name: 'Body slam', time: 0.6, speed: 560, damage: 28, force: 720, stun: 0.6, big: 6,
+    desc: 'Grows big and rolls its whole weight forward like a dugong surfacing, flattening anyone in the way.',
+    use(world, f) {
+      applyStatus(f, 'giant', this.big);
+      applyStatus(f, 'unstoppable', this.big);
+      startRoll(f, { time: this.time, speed: this.speed, damage: this.damage, force: this.force, stun: this.stun, push: 'forward', name: this.name });
+      return true;
+    },
+    botWants: (world, f, t, d) => t && d < 260,
+  },
+  herdrun: {
+    name: 'Herd run', radius: 300, time: 6,
+    desc: 'The herd bolts together: you and teammates nearby run fast and spot hidden rivals for 6 seconds.',
+    use(world, f) {
+      for (const t of friendsNear(world, f, this.radius)) for (const s of ['speed', 'keen']) applyStatus(t, s, this.time);
+      return true;
+    },
+    botWants: (world, f, t, d) => t && (d < 450 || f.hp < f.maxHp * 0.4),
   },
 };
 
