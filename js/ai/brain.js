@@ -7,9 +7,10 @@ import { CALM_START, DIFFICULTY, ULT, VISION, DROP, FIGHTER, REVIVE } from '../c
 import { blankIntent } from '../core/intent.js';
 import { clamp, distXY, unit } from '../shared/math.js';
 import { FOODS, isAttackFood } from '../items/foods.js';
-import { attackType, eatValue, hasFreeSlot, weaponScore } from '../items/inventory.js';
+import { steerToward, wallBetween, gaveUpOn } from './nav.js';
+import { attackType, eatValue, hasFreeSlot, weaponScore, isDualWield } from '../items/inventory.js';
 import { nearestLoot, reachableWeapon } from '../items/loot.js';
-import { lineOfSight } from '../world/map.js';
+import { lineOfSight, insideMap } from '../world/map.js';
 import { isOutside } from '../world/ring.js';
 import { SKILLS, ULTS } from '../fighters/skills.js';
 import { hasStatus } from '../fighters/status.js';
@@ -44,6 +45,9 @@ const isFightingFood = (w) => w && isAttackFood(w.type);
 const SUPPORT_VALUE = 20; // how much a CPU values a drink or trap, compared with weaponScore
 const ROLE_LIKES = 1.3; // a role's favourite kind of food counts this much more
 const MELEE_REACH = { tank: 180 };
+const DUAL_LIKES = 1.6; // how much more a CPU values a melee food it could dual wield
+const DUAL_REACH = 240; // dual wielders go in for the swing from this far
+const DUAL_LUNGE_IN = 90; // and swing this far out, letting the lunge carry them in
 const CHEF_TRIP = 1100; // how far a CPU will walk to the chef
 const ARMOR_TRIP = 500; // how far a CPU will walk for better armor // switch to melee food when a target is this close
 // When a CPU uses each support food: a check on (fighter, target, distance).
@@ -57,10 +61,13 @@ const SUPPORT_USE = {
 };
 
 /** How much a CPU wants a food: its fighting power, or a flat value for support food, plus role taste. */
-function foodValue(f, w) {
+/** How much a CPU values a food. skip: the slot it would give up for it (a pair in that slot doesn't count). */
+function foodValue(f, w, skip = -1) {
   if (!w) return 0;
   const food = FOODS[w.type], base = isAttackFood(w.type) ? weaponScore(w) : SUPPORT_VALUE * Math.min(1, w.dur);
-  return base * (food.role === ROLES[f.animal.role]?.prefers ? ROLE_LIKES : 1);
+  // a melee food that pairs with another of the same kind (dual wielding) is worth more
+  const pair = food.kind === 'melee' && !food.natural && f.slots.some((s, i) => i !== skip && s && s !== w && s.type === w.type);
+  return base * (food.role === ROLES[f.animal.role]?.prefers ? ROLE_LIKES : 1) * (pair ? DUAL_LIKES : 1);
 }
 
 /** Is the chef here, with something to upgrade and a spare food to pay with? (CPUs keep one to fight with.) */
@@ -76,6 +83,7 @@ const ultReady = (f) => f.ult >= ULT.charge;
 
 const idealRange = (food) => (food.kind === 'melee' ? food.range * 0.4 : IDEAL_RANGE[food.kind] ?? clamp(food.range * 0.6, 120, 480));
 const SWAP_MARGIN = 1.3; // a ground food must be this much better to swap for it
+const STICKY = 0.6; // a new loot goal must be this much nearer than the current one to switch to it
 
 export function createBrain(rng, level) {
   const d = DIFFICULTY[level] || DIFFICULTY.normal;
@@ -142,6 +150,12 @@ function helpCall(world, f) {
 }
 
 const weakestSlot = (f) => f.slots.reduce((w, s, i) => (foodValue(f, s) < foodValue(f, f.slots[w]) ? i : w), 0);
+/** Would this CPU swap its weakest food for w? (Walking to loot and picking it up use the same test, so they agree.) */
+function worthSwap(f, w) {
+  if (hasFreeSlot(f)) return true;
+  const i = weakestSlot(f);
+  return foodValue(f, w, i) > foodValue(f, f.slots[i]) * SWAP_MARGIN;
+}
 
 /** Melee when close (tanks reach for it sooner), otherwise the best ranged food. */
 function pickSlot(f, target, d) {
@@ -149,7 +163,7 @@ function pickSlot(f, target, d) {
   if (!held.length) return -1;
   if (!target) return held[0].i;
   const melee = held.find((x) => FOODS[x.w.type].kind === 'melee');
-  if (melee && d < (MELEE_REACH[f.animal.role] ?? 110)) return melee.i;
+  if (melee && d < (isDualWield(f) ? DUAL_REACH : MELEE_REACH[f.animal.role] ?? 110)) return melee.i;
   return (held.find((x) => FOODS[x.w.type].kind !== 'melee') || held[0]).i;
 }
 
@@ -174,7 +188,10 @@ function snackSlot(f, target, d) {
 function chooseGoal(world, f, target, d) {
   const { ring } = world, n = ring.next;
   const leaving = distXY(f.x, f.y, n.x, n.y) > n.r - 40 && (ring.shrinking || ring.timer < 10);
-  if (isOutside(ring, f.x, f.y, 30) || leaving) return n;
+  // once it heads in from the ring's edge it keeps going till it's well inside, so it doesn't dither on the line
+  const toRing = isOutside(ring, f.x, f.y, 30) || (f.brain.toRing && isOutside(ring, f.x, f.y, 140));
+  f.brain.toRing = toRing;
+  if (toRing || leaving) return n;
   if (target && d < 260) return null;
   const hurt = downedMate(world, f);
   if (hurt && (!target || d > 350)) return hurt; // go pick up a teammate
@@ -186,13 +203,26 @@ function chooseGoal(world, f, target, d) {
     const foe = helpCall(world, f);
     if (foe) return foe;
   }
-  const weakest = Math.min(...f.slots.map((w) => foodValue(f, w)));
-  const better = nearestLoot(world, f, 'weapon', 550, (l) => hasFreeSlot(f) || foodValue(f, l.weapon) > weakest * SWAP_MARGIN);
-  const armor = nearestLoot(world, f, 'armor', ARMOR_TRIP, (l) => wantsArmor(f, l.piece));
+  // no running out into the ants for loot, or back to loot it found no way to reach
+  const safe = (l) => !isOutside(ring, l.x, l.y, 40) && !gaveUpOn(world, f.brain, l.x, l.y);
+  const wantWeapon = (l) => safe(l) && worthSwap(f, l.weapon), wantArmor = (l) => safe(l) && wantsArmor(f, l.piece);
+  // keeps heading for the loot it picked unless another is much nearer, so it doesn't flip between two and get nowhere
+  // (even a little past the search range: a walk round a wall can lead away from it for a while)
+  const stick = (kind, range, test) => {
+    const item = nearestLoot(world, f, kind, range, test), old = f.brain.lootGoal;
+    if (!old || old === item || old.kind !== kind || !world.loot.includes(old) || !test(old)) return item;
+    const dOld = distXY(old.x, old.y, f.x, f.y);
+    if (!item) return dOld < range * 1.4 ? old : null;
+    return dOld * STICKY < distXY(item.x, item.y, f.x, f.y) + 80 ? old : item;
+  };
+  const better = stick('weapon', 550, wantWeapon);
+  const armor = stick('armor', ARMOR_TRIP, wantArmor);
   const chef = wantsChef(world, f) && distXY(f.x, f.y, world.chef.x, world.chef.y) < CHEF_TRIP ? world.chef : null;
   const ping = !target && teamPing(world, f);
   const crate = nearestAirdrop(world, f);
-  return armor || chef || better || crate || (ping && ping.kind !== 'enemy' ? ping : null) || nearestLoot(world, f, 'box', 320) || (leader !== f && apart > TEAM.follow ? leader : null);
+  const goal = armor || chef || better || crate || (ping && ping.kind !== 'enemy' ? ping : null) || stick('box', 320, safe) || (leader !== f && apart > TEAM.follow ? leader : null);
+  f.brain.lootGoal = goal && world.loot.includes(goal) ? goal : null;
+  return goal;
 }
 
 /** A fallen teammate's lunch card to fetch, or (carrying cards) the nearest kitchen still working. */
@@ -259,9 +289,11 @@ function engage(world, f, b, t, d, hasGoal, intent) {
   const ax = t.x + t.vx * lead * b.skill, ay = t.y + t.vy * lead * b.skill;
   intent.angle = Math.atan2(ay - f.y, ax - f.x) + (1 - b.skill) * 0.32 * Math.sin(world.time * 2.3 + b.seed);
   intent.aimDist = distXY(ax, ay, f.x, f.y);
-  const ux = (t.x - f.x) / (d || 1), uy = (t.y - f.y) / (d || 1);
+  const ux = (t.x - f.x) / (d || 1), uy = (t.y - f.y) / (d || 1), dual = food.kind === 'melee' && isDualWield(f);
   if (!hasGoal) {
-    const ideal = idealRange(food), radial = d > ideal + 40 ? 1 : d < ideal - 50 ? -0.8 : 0;
+    const ideal = idealRange(food);
+    // hit and run: a dual wielder backs off while its after-hit speed burst lasts, then darts in again
+    const radial = dual && f.status.speed && f.cooldown > 0.05 ? -1 : d > ideal + 40 ? 1 : d < ideal - 50 ? -0.8 : 0;
     if (b.strafeTimer <= 0) {
       b.strafe = -b.strafe;
       b.strafeTimer = rng.range(0.7, 1.8);
@@ -273,7 +305,7 @@ function engage(world, f, b, t, d, hasGoal, intent) {
       intent.my -= uy * 0.8;
     }
   }
-  intent.fire = b.react <= 0 && isAttackFood(attackType(f)) && d < (food.kind === 'melee' ? food.range + t.r : food.range * 0.92);
+  intent.fire = b.react <= 0 && isAttackFood(attackType(f)) && d < (food.kind === 'melee' ? food.range + t.r + (dual ? DUAL_LUNGE_IN : 0) : food.range * 0.92);
   intent.dash = (f.flash > 0.06 && rng.chance(0.05)) || (food.kind === 'melee' && d > 120 && d < 260 && rng.chance(0.03));
   intent.skill = SKILLS[f.animal.skill].botWants(world, f, t, d) && rng.chance(b.skillUse * 0.1);
   intent.ult = ultReady(f) && ULTS[f.animal.ult].botWants(world, f, t, d) && rng.chance(b.skillUse * 0.1);
@@ -283,10 +315,17 @@ function wanderTo(world, f, b) {
   const leader = teamLeader(world, f);
   if (leader !== f && leader.brain?.wander) return leader.brain.wander; // the team roams together
   const n = world.ring.next;
-  if (!b.wander || b.wanderTimer <= 0 || distXY(f.x, f.y, b.wander.x, b.wander.y) < 50) {
+  const stuckOn = b.wander && gaveUpOn(world, b, b.wander.x, b.wander.y);
+  if (!b.wander || b.wanderTimer <= 0 || stuckOn || distXY(f.x, f.y, b.wander.x, b.wander.y) < 50) {
     b.wanderTimer = world.rng.range(2, 5);
-    const a = world.rng.angle(), q = world.rng.range(0, n.r * 0.75);
-    b.wander = { x: n.x + Math.cos(a) * q, y: n.y + Math.sin(a) * q };
+    const a = world.rng.angle();
+    if (world.ring.phase < CALM_START.roamPhases) { // early on: explore round where it is, staying inside the next circle
+      const q = world.rng.range(200, CALM_START.roam), x = f.x + Math.cos(a) * q, y = f.y + Math.sin(a) * q;
+      b.wander = isOutside(n, x, y, 80) || !insideMap(world, x, y, 60) ? { x: (f.x + n.x) / 2, y: (f.y + n.y) / 2 } : { x, y };
+    } else {
+      const q = world.rng.range(0, n.r * 0.75);
+      b.wander = { x: n.x + Math.cos(a) * q, y: n.y + Math.sin(a) * q };
+    }
   }
   return b.wander;
 }
@@ -327,7 +366,7 @@ export function think(world, f, dt) {
   if (snack >= 0) [intent.slot, intent.eat] = [snack, true];
 
   const ground = !target && !hasFreeSlot(f) && reachableWeapon(world, f);
-  if (ground && foodValue(f, ground.weapon) > foodValue(f, f.slots[weakestSlot(f)]) * SWAP_MARGIN) {
+  if (ground && worthSwap(f, ground.weapon)) {
     [intent.slot, intent.grab] = [weakestSlot(f), true];
   }
 
@@ -341,12 +380,15 @@ export function think(world, f, dt) {
   if (!target && ultReady(f) && ULTS[f.animal.ult].botWants(world, f, null, Infinity) && world.rng.chance(b.skillUse * 0.02)) intent.ult = true;
 
   const dest = goal || (target ? null : wanderTo(world, f, b));
-  if (dest) {
-    [intent.mx, intent.my] = unit(dest.x - f.x, dest.y - f.y);
+  // a wall between the bot and where it's going (or the rival it's chasing): find the way round, out through a doorway
+  const chase = !dest && target && (b.needPath || b.path || wallBetween(world, f.x, f.y, target.x, target.y)) ? target : null;
+  const way = dest || chase ? steerToward(world, f, b, dest || chase, dt) : null;
+  if (way) {
+    [intent.mx, intent.my] = unit(way.x - f.x, way.y - f.y);
     if (!target) intent.angle = Math.atan2(intent.my, intent.mx);
   }
   [intent.mx, intent.my] = unit(intent.mx, intent.my);
-  if (b.unstick > 0) [intent.mx, intent.my] = [-intent.my * b.unstickDir, intent.mx * b.unstickDir];
+  if (b.unstick > 0 && !b.path) [intent.mx, intent.my] = [-intent.my * b.unstickDir, intent.mx * b.unstickDir];
   return intent;
 }
 
@@ -357,6 +399,7 @@ export function trackStuck(b, { moved, expected }, dt, rng) {
     if (b.stuck > 0.35) {
       b.unstick = 0.6;
       b.unstickDir = rng.sign();
+      b.needPath = true; // and plan a way round next time it thinks
       b.stuck = 0;
     }
   } else b.stuck = 0;
