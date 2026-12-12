@@ -408,11 +408,13 @@ export function eyes(a) {
       parts.push(P(name, 'disc', n.map((v) => v * 0.09 * k * 1.01), [0.065 * k, 0.065 * k], e.iris || '#c98a2a', { normal: n, line: false }));
       parts.push(P(name, 'ball', n.map((v) => v * 0.09 * k), [0.03 * k, 0.03 * k, 0.012 * k], '#1a1416', { normal: n, line: false }));
     } else {
-      if (dark) parts.push(P(name, 'disc', n.map((v) => v * 0.025), [0.13, 0.13], '#f4efe6', { normal: n, line: false }));
-      parts.push(P(name, 'ball', [0, 0, 0], [0.09, 0.09, 0.09], '#1a1416', { line: false, eye: true }));
+      if (dark) parts.push(P(name, 'disc', n.map((v) => v * 0.03), [0.155, 0.155], '#f4efe6', { normal: n, line: false }));
+      parts.push(P(name, 'ball', [0, 0, 0], [0.122, 0.122, 0.1], '#1a1416', { line: false, eye: true })); // big glossy bead eyes
+      parts.push(P(name, 'disc', add(n.map((v) => v * 0.101), up, -0.035), [0.066, 0.055], '#3a2a2a', { normal: n, line: false }));
     }
-    const r = k > 1 ? 0.09 * k : 0.09;
-    parts.push(P(name, 'ball', add(n.map((v) => v * r * 0.9), add(up, [s * -0.4, 0, 0]), r * 0.35), [r * 0.32, r * 0.32, r * 0.2], '#ffffff', { normal: n, line: false, sparkle: true }));
+    const r = k > 1 ? 0.09 * k : 0.122;
+    parts.push(P(name, 'ball', add(n.map((v) => v * r * 0.9), add(up, [s * -0.4, 0, 0]), r * 0.38), [r * 0.38, r * 0.38, r * 0.2], '#ffffff', { normal: n, line: false, sparkle: true }));
+    parts.push(P(name, 'ball', add(n.map((v) => v * r * 0.92), add(up, [s * -0.5, 0, 0]), -r * 0.42), [r * 0.15, r * 0.15, r * 0.1], '#ffffff', { normal: n, line: false, sparkle: true }));
   }
   return { bones, parts };
 }
