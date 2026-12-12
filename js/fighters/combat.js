@@ -1,6 +1,7 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Attacking, flying food, damage and knockouts.
-import { FIGHTER, RING, ULT } from '../core/config.js';
+import { FIGHTER, RING, ULT, MELEE } from '../core/config.js';
+import { pushOutOfSolids, lineOfSight } from '../world/map.js';
 import { emit } from '../core/events.js';
 import { angleDiff, clamp, distXY, removeWhere, circleHitsRect, unit } from '../shared/math.js';
 import { FOODS, PAW } from '../items/foods.js';
@@ -14,6 +15,9 @@ import { isBusy, isFoe, knock, chargeUlt } from './fighter.js';
 import { applyStatus, statMul, absorbWithShield } from './status.js';
 import { roleMul } from './roles.js';
 import { isUp, knockDown, shouldGoDown } from './revive.js';
+import { dropCard, dropCarried } from '../world/recovery.js';
+import { groundAt, highGround } from '../world/terrain.js';
+import { TERRAIN } from '../core/config.js';
 
 const BOOMERANG_MAX_TRIP = 3.5; // gives up returning after this many ranges of travel
 const BURN_TICK = 0.5; // burning hurts this often
@@ -53,14 +57,50 @@ function dropTrap(world, f, type, food) {
   emit(world, 'trap', { id: f.id, x: f.x, y: f.y, food: type });
 }
 
+/** A melee food lunges at a rival just out of reach: the nearest one in front, within the lunge. */
+function lunge(world, f, food) {
+  let best = null, bestD = Infinity;
+  for (const t of world.fighters) {
+    if (!isFoe(f, t) || !canBeHit(t) || t.hidden) continue;
+    const d = distXY(t.x, t.y, f.x, f.y) - t.r;
+    if (d <= food.range * 0.8 || d > food.range + MELEE.lunge || d >= bestD) continue;
+    if (Math.abs(angleDiff(Math.atan2(t.y - f.y, t.x - f.x), f.angle)) > food.arc + MELEE.lungeArc || !lineOfSight(world, f.x, f.y, t.x, t.y)) continue;
+    [best, bestD] = [t, d];
+  }
+  if (!best) return;
+  const from = { x: f.x, y: f.y }, step = bestD - food.range * 0.6, a = Math.atan2(best.y - f.y, best.x - f.x);
+  f.angle = a;
+  f.x += Math.cos(a) * step;
+  f.y += Math.sin(a) * step;
+  pushOutOfSolids(world, f);
+  emit(world, 'lunge', { id: f.id, x: from.x, y: from.y, tx: f.x, ty: f.y });
+}
+
+/** A swing knocks rivals' flying food back at them. */
+function deflect(world, f, food) {
+  for (const s of world.shots) {
+    const kind = FOODS[s.food].kind, owner = world.fighters[s.owner];
+    if (!isFoe(f, owner) || kind === 'lob' || s.stuckTo >= 0 || s.landed) continue;
+    const d = distXY(s.x, s.y, f.x, f.y);
+    if (d > food.range + s.r + 10 || Math.abs(angleDiff(Math.atan2(s.y - f.y, s.x - f.x), f.angle)) > food.arc + 0.3) continue;
+    const back = owner?.alive ? Math.atan2(owner.y - s.y, owner.x - s.x) : f.angle;
+    const z0 = groundAt(world, s.x, s.y) + TERRAIN.eye, far = owner?.alive ? Math.max(60, distXY(owner.x, owner.y, s.x, s.y)) : 300;
+    const zEnd = owner?.alive ? groundAt(world, owner.x, owner.y) + TERRAIN.eye * 0.7 : z0;
+    Object.assign(s, { owner: f.id, dx: Math.cos(back), dy: Math.sin(back), travelled: 0, hit: [], phase: 'out', z0, climb: (zEnd - z0) / far });
+    emit(world, 'deflect', { id: f.id, x: s.x, y: s.y, food: s.food });
+  }
+}
+
 function swing(world, f, type, food, power) {
   f.swing = FIGHTER.swingTime;
+  if (!food.natural) lunge(world, f, food);
+  if (MELEE.deflect && !food.natural) deflect(world, f, food);
   emit(world, 'swing', { id: f.id, x: f.x, y: f.y, angle: f.angle, range: food.range, food: type });
   for (const t of world.fighters) {
     if (!isFoe(f, t) || !canBeHit(t)) continue;
     const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
     if (d > food.range + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > food.arc) continue;
-    hurt(world, t, food.damage * power, f, food.name);
+    hurt(world, t, food.damage * power * highGround(world, f, t), f, food.name);
     // A pull (negative knockback) stops short of the attacker instead of flinging past.
     const force = food.knockback < 0 ? Math.max(food.knockback, -(d - f.r - t.r) * FIGHTER.knockDecay) : food.knockback;
     knock(t, dx / d, dy / d, force);
@@ -71,9 +111,12 @@ function swing(world, f, type, food, power) {
 /** Throws one shot, or a fan of pellets spread evenly around the aim. */
 function launch(world, f, type, food, power) {
   const n = food.pellets || 1, jitter = food.jitter ?? 0.03;
+  // a thrown food flies on a straight line from the thrower's shoulder to where they aim, so a hill in between stops it
+  const z0 = groundAt(world, f.x, f.y) + TERRAIN.eye, reach = Math.max(60, f.aimDist);
+  const zAim = groundAt(world, f.x + Math.cos(f.angle) * reach, f.y + Math.sin(f.angle) * reach) + TERRAIN.eye * 0.7;
   for (let i = 0; i < n; i++) {
     const fan = n > 1 ? (i / (n - 1) - 0.5) * food.spread : 0, a = f.angle + fan + world.rng.range(-jitter, jitter);
-    world.shots.push({
+    world.shots.push({ z0, climb: (zAim - z0) / reach,
       x: f.x + Math.cos(a) * f.r, y: f.y + Math.sin(a) * f.r, dx: Math.cos(a), dy: Math.sin(a),
       speed: food.speed * 60, travelled: 0, power, owner: f.id, food: type, r: food.radius,
       maxDist: food.kind === 'lob' ? clamp(f.aimDist, 80, food.range) : food.range,
@@ -122,7 +165,9 @@ export function knockOut(world, t, src, cause) {
   t.alive = false;
   t.downed = null;
   t.reviving = -1;
+  t.recalling = null;
   t.hp = 0;
+  dropCarried(world, t);
   t.koBy = src ? src.id : -1;
   t.koCause = cause || '';
   t.slots.forEach((w, i) => w && addWeaponLoot(world, w, t.x + (i ? 24 : -24), t.y));
@@ -137,6 +182,7 @@ export function knockOut(world, t, src, cause) {
     for (const m of world.fighters) if (m.team === t.team) m.place = world.teamsAlive + 1;
   }
   emit(world, 'ko', { id: t.id, x: t.x, y: t.y, by: t.koBy, cause: t.koCause });
+  dropCard(world, t); // teammates can bring them back (team modes)
   // nobody left standing on the team: everyone still down on it is out too
   if (!world.fighters.some((m) => m.team === t.team && isUp(m))) {
     for (const m of world.fighters) if (m.alive && m.downed && m.team === t.team) knockOut(world, m, fighterById(world, m.downed.by), m.downed.cause);
@@ -175,8 +221,14 @@ const hitsSolid = (world, s) =>
   world.obstacles.some((o) => distXY(o.x, o.y, s.x, s.y) < o.c + s.r) ||
   world.walls.some((w) => !w.fake && circleHitsRect(w, s.x, s.y, s.r));
 
+// a little leeway on every hit, so a throw that grazes an animal counts
+/** The height a straight-flying food is at now. */
+export const shotHeight = (s) => (s.z0 ?? 0) + (s.climb ?? 0) * s.travelled;
+/** Has the food flown into the side of a hill? */
+const intoHill = (world, s) => world.terrain && s.z0 !== undefined && groundAt(world, s.x, s.y) > shotHeight(s);
+
 const touching = (world, s, skip = []) =>
-  world.fighters.find((t) => isFoe(world.fighters[s.owner], t) && canBeHit(t) && !skip.includes(t.id) && distXY(t.x, t.y, s.x, s.y) < t.r + s.r);
+  world.fighters.find((t) => isFoe(world.fighters[s.owner], t) && canBeHit(t) && !skip.includes(t.id) && distXY(t.x, t.y, s.x, s.y) < t.r + s.r + MELEE.graze);
 
 function explode(world, s) {
   const food = FOODS[s.food];
@@ -194,7 +246,7 @@ function splat(world, s, color = FOODS[s.food].color) {
 function flyStraight(world, s, dt) {
   advance(s, dt);
   const food = FOODS[s.food];
-  const blocked = s.travelled > s.maxDist || hitsSolid(world, s);
+  const blocked = s.travelled > s.maxDist || hitsSolid(world, s) || intoHill(world, s);
   const target = !blocked && touching(world, s);
   if (!blocked && !target) return false;
   if (food.blast) {
@@ -203,7 +255,7 @@ function flyStraight(world, s, dt) {
   }
   if (target) {
     const owner = fighterById(world, s.owner);
-    hurt(world, target, food.damage * s.power, owner, food.name);
+    hurt(world, target, food.damage * s.power * highGround(world, owner, target), owner, food.name);
     knock(target, s.dx, s.dy, food.push ?? PUSH);
     onHit(target, food, owner);
   }
@@ -262,7 +314,7 @@ function flySticky(world, s, dt) {
     if (t) {
       Object.assign(s, { stuckTo: t.id, ox: (s.x - t.x) * 0.6, oy: (s.y - t.y) * 0.6 });
       emit(world, 'stick', { id: t.id, x: s.x, y: s.y });
-    } else if (s.travelled > s.maxDist || hitsSolid(world, s)) s.landed = true;
+    } else if (s.travelled > s.maxDist || hitsSolid(world, s) || intoHill(world, s)) s.landed = true;
   }
   if (s.fuse > 0) return false;
   explode(world, s);
