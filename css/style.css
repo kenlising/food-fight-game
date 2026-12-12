@@ -339,3 +339,64 @@ body.touch .info b { font-size: 15px; }
   body.touch .feed { margin-top: 62px; }
   body.touch .hud-tl { width: calc(50vw - var(--pad-l) - 34px); }
 }
+
+/* ---- the menu, one screen long: tabs (Play, How to play, Guides), a compact roster beside the
+   picked animal, the settings in one block, and a Play bar that always stays in view ---- */
+.panel.menu { --pp: clamp(14px, 3vw, 26px); width: min(1040px, 100%); padding-bottom: 0; }
+.menu .title { padding-top: 12px; padding-bottom: 10px; margin-bottom: 0; }
+.menu .title h1 { font-size: clamp(30px, 5vw, 44px); }
+.menu .title p { font-size: 14px; margin-top: 6px; }
+.menu-tabs { display: flex; gap: 6px; margin: 0 calc(var(--pp) * -1); padding: 10px var(--pp) 0; border-bottom: 3px solid var(--ink); background: #f3e3c8; }
+.tab { min-height: 44px; padding: 6px 16px; margin-bottom: -3px; border: 3px solid var(--ink); border-radius: 12px 12px 0 0; background: #e8d3b0; color: var(--ink); font: 17px var(--display); }
+.tab[aria-selected="true"] { background: var(--card); border-bottom-color: var(--card); }
+.view { padding: 12px 0; }
+.menu-grid { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
+.menu .role-tabs { margin: 0 0 8px; }
+.menu .roster { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.menu .pick { gap: 2px; padding: 4px 2px 6px; border-radius: 12px; }
+.menu .pick canvas { width: 50px; height: 50px; }
+.menu .pick b { font-size: 14px; }
+.menu .pick.random { grid-column: auto; grid-template-columns: none; gap: 2px; min-height: 44px; }
+.menu .pick.random canvas { width: 50px; height: 50px; grid-row: auto; }
+.side-col { position: sticky; top: 8px; display: grid; gap: 8px; justify-items: center; }
+.side-col .preview { width: 170px; height: 170px; }
+.side-col .skill-info { margin: 0; width: 100%; font-size: 14px; }
+.skill-info .st { color: var(--soft); font-size: 13px; }
+.settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin-top: 14px; padding-top: 12px; border-top: 2px dashed rgba(42,26,20,.25); }
+.set h3 { margin: 0 0 5px; font-size: 16px; }
+.menu .seg { min-height: 40px; padding: 4px 11px; font-size: 13px; }
+.sel { width: 100%; min-height: 44px; padding: 6px 10px; border: 3px solid var(--ink); border-radius: 10px; background: #fff; color: var(--ink); font: 800 15px inherit; font-family: inherit; }
+.menu .map-pick { margin-top: 0; align-items: flex-start; }
+.menu .map-pick .preview { width: 84px; height: 84px; }
+.menu .map-pick > div { flex: 1; min-width: 0; }
+.menu .map-info { font-size: 13px; }
+.go-bar { position: sticky; bottom: calc(var(--pad-b) * -1); z-index: 2; margin: 0 calc(var(--pp) * -1); padding: 8px var(--pp) 6px; background: var(--card); border-top: 3px solid var(--ink); border-radius: 0 0 16px 16px; }
+.go-bar .go { margin: 0; }
+.go-bar #loadInfo:empty { display: none; }
+.go-bar #playBtn { min-width: 200px; }
+.go-bar .hint, .go-bar .credit { margin: 4px 0 0; font-size: 12px; }
+.howto { columns: 2 330px; column-gap: 22px; }
+.how { break-inside: avoid; margin-bottom: 10px; }
+.how h3 { margin: 2px 0 4px; color: var(--red); }
+.how p { margin: 0 0 8px; }
+.guide-tabs { margin-bottom: 10px; }
+@media (max-width: 760px) {
+  .menu-grid { grid-template-columns: 1fr; }
+  .side-col { position: static; order: -1; grid-template-columns: 104px minmax(0, 1fr); align-items: start; justify-items: stretch; }
+  .side-col .preview { width: 104px; height: 104px; }
+  .side-col .skill-info { font-size: 13px; }
+  .settings { grid-template-columns: 1fr; }
+  .menu .roster { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 5px; }
+  .menu .pick canvas { width: 40px; height: 40px; }
+  .menu .pick b { font-size: 12px; }
+  .tab { padding: 6px 11px; font-size: 15px; }
+  .side-col .role-line, .side-col .fact { display: none; } /* the full story is in Guides */
+  .menu .role-tabs { flex-wrap: nowrap; gap: 4px; }
+  .menu .role-tabs .seg { flex: 1; padding: 4px 2px; font-size: 12px; }
+  .go-bar #playBtn { min-width: 0; flex: 1; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .menu .title { padding-top: 6px; padding-bottom: 6px; }
+  .menu .title p { display: none; }
+  .go-bar .hint, .go-bar .credit { display: none; }
+}
