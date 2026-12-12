@@ -1,6 +1,6 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Turns the shape lists from animals3d.js and stage3d.js into Three.js objects, in the
-// cartoon style: 3-step toon shading, an ink outline (an inside-out copy pushed out a little)
+// cartoon style: soft 4-step toon shading, an ink outline (an inside-out copy pushed out a little)
 // and coat textures. Parts that share a bone and a colour are merged into one mesh, and every
 // colour has one shared material, so phones draw only a few objects per animal.
 // Three.js is passed in (it's only downloaded when someone picks 3D).
@@ -14,7 +14,7 @@ export function createKit(THREE, { textures = true } = {}) {
   const AXIS_Y = new Vector3(0, 1, 0), AXIS_Z = new Vector3(0, 0, 1);
 
   // ---- materials: one per colour (and coat), shared by everything ----
-  const gradient = new THREE.DataTexture(new Uint8Array([120, 195, 255]), 3, 1, THREE.RedFormat);
+  const gradient = new THREE.DataTexture(new Uint8Array([150, 192, 232, 255]), 4, 1, THREE.RedFormat);
   gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
   gradient.generateMipmaps = false;
   gradient.needsUpdate = true;
@@ -48,11 +48,21 @@ export function createKit(THREE, { textures = true } = {}) {
     return materials.get(key);
   };
 
+  /** A soft glow along the edges facing away from you (rim light), so shapes look round and polished. */
+  function withRim(m) {
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
+        'float rimK = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);\noutgoingLight += mix(diffuseColor.rgb, vec3(1.0), 0.5) * 0.28 * pow(rimK, 2.6);\n#include <opaque_fragment>');
+    };
+    m.customProgramCacheKey = () => 'toon-rim';
+    return m;
+  }
+
   function toon(color, coat = null) {
     const tex = coat ? coatTexture(coat) : null;
-    return cached(`toon|${color}|${tex ? coat : ''}`, () => new THREE.MeshToonMaterial({
-      color, gradientMap: gradient, ...(tex ? { map: tex, bumpMap: tex, bumpScale: 0.5 } : {}),
-    }));
+    return cached(`toon|${color}|${tex ? coat : ''}`, () => withRim(new THREE.MeshToonMaterial({
+      color, gradientMap: gradient, ...(tex ? { map: tex, bumpMap: tex, bumpScale: 0.22 } : {}),
+    })));
   }
 
   const basic = (color, { opacity = 1, side = THREE.FrontSide, depthWrite = opacity >= 1 } = {}) =>
