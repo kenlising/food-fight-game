@@ -41,9 +41,9 @@ export function balloonParts() {
 /** The banana leaf a gliding animal holds over its head (sized for an animal of radius 1). */
 export function leafParts() {
   return [
-    P('ball', [0, 1.9, 0], [1.25, 0.12, 0.55], '#3f9c4a'),
-    P('box', [0, 1.97, 0], [2.4, 0.06, 0.08], '#8fd06a', { line: false }),
-    P('cyl', [0, 0.6, 0], [0.05, 1.3], '#6b8a3a', { line: false }),
+    P('ball', [0, 2.2, 0], [2.1, 0.16, 0.95], '#3f9c4a'),
+    P('box', [0, 2.3, 0], [4.1, 0.08, 0.1], '#8fd06a', { line: false }),
+    P('cyl', [0, 0.6, 0], [0.06, 1.62], '#6b8a3a', { line: false }),
   ];
 }
 
