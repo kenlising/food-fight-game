@@ -17,6 +17,7 @@ export const BUILDINGS = {
   bale: { name: 'Ifugao house', size: [160, 160], style: 'posts', loot: 2 },
   granary: { name: 'Rice granary', size: [110, 110], style: 'posts', loot: 1 },
   banca: { name: 'Outrigger banca', size: [250, 46], style: 'solid', loot: 0 },
+  bahaynabato: { name: 'Bahay na bato', size: [260, 200], style: 'closed', doors: 2, thick: 18, loot: 3 },
 };
 
 const DOOR = 74; // doorway width: room for two animals side by side
