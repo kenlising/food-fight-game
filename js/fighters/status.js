@@ -32,6 +32,8 @@ export function applyStatus(f, name, time, value = 0, src = -1) {
     if (f.status.unstoppable) return;
     time *= roleMul(f, 'stunTaken') * armorMul(f, 'stun');
   }
+  // shields and healing over time grow with the health scale, so they matter as much as they did before health went up
+  if (name === 'shield' || name === 'regen') value *= FIGHTER.hpScale;
   const old = f.status[name];
   f.status[name] = { time: Math.max(old?.time || 0, time), value: Math.max(old?.value || 0, value), src: src >= 0 ? src : (old?.src ?? -1) };
 }
