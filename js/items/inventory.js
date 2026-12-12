@@ -58,7 +58,7 @@ export function spoilHeld(world, f, dt) {
 
 /** Health from eating: better and fresher food heals more (and Support animals heal extra). */
 export const eatValue = (w, f) =>
-  Math.round(FOODS[w.type].heal * QUALITY[w.tier].power * (0.4 + 0.6 * freshness(w)) * (f ? roleMul(f, 'eatHeal') : 1));
+  Math.round(FOODS[w.type].heal * FIGHTER.eatScale * QUALITY[w.tier].power * (0.4 + 0.6 * freshness(w)) * (f ? roleMul(f, 'eatHeal') : 1));
 
 export function startEating(world, f) {
   if (f.eating || !activeWeapon(f)) return false;
