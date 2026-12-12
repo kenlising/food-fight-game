@@ -22,6 +22,9 @@ const markPressed = (buttons, active) => buttons.forEach((b, i) => b.setAttribut
 export const RANDOM = 'random';
 export const ROLE_TABS = ['all', 'assault', 'scout', 'tank', 'support'];
 
+/** "A, B and C" */
+const listNames = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
 /** The animals a role tab shows ('all' shows every one), as indexes into ANIMALS. */
 export const animalsIn = (filter) => ANIMALS.map((a, i) => i).filter((i) => filter === 'all' || ANIMALS[i].role === filter);
 
@@ -142,7 +145,7 @@ export function buildPantry(container) {
 export function buildRoles(container) {
   container.replaceChildren(el('ul', { class: 'roles' }, ROLE_IDS.map((id) => el('li', {}, [
     roleBadge(id),
-    el('span', { text: ` ${ANIMALS.filter((a) => a.role === id).map((a) => a.name).join(' & ')}: ${ROLES[id].desc}` }),
+    el('span', { text: ` ${listNames(ANIMALS.filter((a) => a.role === id).map((a) => a.name))}: ${ROLES[id].desc}` }),
   ]))));
 }
 
