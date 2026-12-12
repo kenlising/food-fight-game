@@ -12,7 +12,8 @@ import { FOODS, FOOD_ROLES } from '../items/foods.js';
 import { QUALITY, TIERS } from '../items/quality.js';
 import { BOXES } from '../items/powerups.js';
 import { ARMOR, ARMOR_SLOTS, MAX_LEVEL } from '../items/armor.js';
-import { CHEF } from '../core/config.js';
+import { CHEF, FIGHTER } from '../core/config.js';
+import { maxHpOf } from '../fighters/fighter.js';
 import { drawAnimal, drawArmorIcon, drawChef, drawFoodIcon, drawLunchbox } from '../render2d/sprites.js';
 
 const roleBadge = (id) => el('span', { class: `role role-${id}`, text: ROLES[id].name });
@@ -77,7 +78,7 @@ export function buildRoster(tabs, container, detail, { selected, filter }, { onP
         el('b', { text: a.name }),
         roleBadge(a.role),
         el('small', { text: SKILLS[a.skill].name }),
-        el('span', { class: 'st', text: `${a.hp} HP · speed ${a.speed}` }),
+        el('span', { class: 'st', text: `${maxHpOf(a)} HP · speed ${a.speed}` }),
       ]);
     });
     const label = filter === 'all' ? 'Random animal' : `Random ${ROLES[filter].name.toLowerCase()}`;
@@ -117,7 +118,7 @@ export function buildChoice(container, options, selected, onPick) {
 }
 
 export function foodStats(f) {
-  const eat = `eat +${f.heal}`;
+  const eat = `eat +${Math.round(f.heal * FIGHTER.eatScale)}`;
   if (f.kind === 'drink') {
     const effect = f.drink === 'fortune' ? 'random buff' : `${f.drink[1]}s ${STATUSES[f.drink[0]].label}`;
     return `${f.durability} ${f.durability === 1 ? 'use' : 'uses'} · ${effect} · ${eat}`;
