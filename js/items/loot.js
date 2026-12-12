@@ -8,7 +8,7 @@ import { FOODS, FOOD_POOL, START_FOOD } from './foods.js';
 import { rollTier } from './quality.js';
 import { BOXES } from './powerups.js';
 import { ARMOR_SLOTS, createArmor, wantsArmor } from './armor.js';
-import { createWeapon, storeWeapon, takeActive, hasFreeSlot, autoSelect } from './inventory.js';
+import { createWeapon, storeWeapon, takeActive, hasFreeSlot, autoSelect, isDualWield } from './inventory.js';
 import { applyStatus } from '../fighters/status.js';
 import { freeSpot, insideMap, isClear } from '../world/map.js';
 import { BUILDINGS } from '../world/buildings.js';
@@ -99,7 +99,7 @@ export function grabNearest(world, f) {
     f.slots[f.active] = item.weapon;
     Object.assign(item, { weapon: old, lockId: f.id, lockUntil: world.time + DROP_LOCK });
   }
-  emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: f.slots[f.active]?.type });
+  emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: f.slots[f.active]?.type, dual: isDualWield(f) });
   return true;
 }
 
@@ -136,7 +136,7 @@ export function collectLoot(world, f) {
     if (locked || !hasFreeSlot(f)) return false;
     storeWeapon(f, item.weapon);
     autoSelect(f);
-    emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: item.weapon.type });
+    emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: item.weapon.type, dual: isDualWield(f) });
     return true;
   });
 }
