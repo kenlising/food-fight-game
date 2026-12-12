@@ -21,7 +21,8 @@ import { animalSpec } from './animals3d.js';
 import { createRig, isBlinking, facingFor } from './rig3d.js';
 import { chefSpec, STEAM_FROM } from './chef3d.js';
 import { STAGES, propParts, wallParts, coverParts, edgeParts, sceneryParts } from './stage3d.js';
-import { buildingParts } from './buildings3d.js';
+import { buildingParts, kitchenParts, cardParts } from './buildings3d.js';
+import { heightAt } from '../world/terrain.js';
 import { insideBuilding, roofOver } from '../world/buildings.js';
 
 export const CAMERA = { fov: 40, pitch: (50 * Math.PI) / 180, fill: 0.78, aimHeight: 20 };
@@ -60,6 +61,17 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   const tmp = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpM = new THREE.Matrix4(), tmpC = new THREE.Color(), one = new THREE.Vector3(1, 1, 1);
   const flat = (g) => g.rotateX(-Math.PI / 2);
   let dpr = 1, width = 800, height = 600, lastCam = null;
+  // ---- the ground's hills: everything on the field stands on the ground height under it ----
+  let here = null; // the world being drawn
+  const gy = (x, z) => (here?.terrain ? heightAt(here.terrain, x, z) : 0);
+  const UP = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
+  /** Which way the ground faces at a point (for laying flat things on a slope). */
+  const groundNormal = (x, z) => nrm.set(gy(x - 8, z) - gy(x + 8, z), 16, gy(x, z - 8) - gy(x, z + 8)).normalize();
+  /** A list of shapes, raised to stand on the ground at (x, z). sink: how far to bury the base. */
+  const onGround = (parts, x, z, sink = 0) => {
+    const h = gy(x, z) - sink;
+    return h ? parts.map((q) => ({ ...q, at: [q.at[0], q.at[1] + h, q.at[2]] })) : parts;
+  };
 
   // ---- pictures for flat things (food, armor, lunchboxes, the chef), painted with the 2D art ----
   const pictures = new Map();
@@ -96,7 +108,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     return {
       begin() { used = 0; },
       end() { for (let i = used; i < list.length; i++) list[i].visible = false; },
-      add(map, x, y, z, size, { rot = 0, opacity = 1, color = '#ffffff', order = 0 } = {}) {
+      /** y is height above the ground there, unless abs (a point already in the 3D world). */
+      add(map, x, y, z, size, { rot = 0, opacity = 1, color = '#ffffff', order = 0, abs = false } = {}) {
         if (used === list.length) {
           const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
           scene.add(s);
@@ -109,7 +122,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
         m.opacity = opacity;
         m.color.set(color);
         s.renderOrder = order;
-        s.position.set(x, y, z);
+        s.position.set(x, abs ? y : y + gy(x, z), z);
         s.scale.set(size, size, 1);
         return s;
       },
@@ -135,7 +148,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   const hazards = Object.fromEntries(Object.entries(HAZARD_LOOK).map(([kind, [color, opacity]]) => [kind, instanced(disc, kit.basic(color, { opacity }), LIMITS.hazards)]));
   const putFlat = (mesh, x, y, z, rx, rz, color) => {
     if (mesh.count >= mesh.instanceMatrix.count) return;
-    tmpM.compose(tmp.set(x, y, z), tmpQ.identity(), new THREE.Vector3(rx, 1, rz));
+    // laid on the ground, tilted with the slope
+    tmpM.compose(tmp.set(x, y + gy(x, z), z), here?.terrain ? tmpQ.setFromUnitVectors(UP, groundNormal(x, z)) : tmpQ.identity(), new THREE.Vector3(rx, 1, rz));
     mesh.setMatrixAt(mesh.count, tmpM);
     if (color) mesh.setColorAt(mesh.count, tmpC.set(color));
     mesh.count++;
@@ -174,6 +188,18 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     }
     let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    if (t.cobbles) { // rows of rounded cobblestones
+      g.strokeStyle = t.groundSpecks[2];
+      g.lineWidth = 1.5 * k;
+      for (let row = 0; row < 10; row++) for (let col = 0; col < 10; col++) {
+        const x = (col + (row % 2) * 0.5) * 16 * k, y = row * 16 * k;
+        g.fillStyle = t.groundSpecks[(row + col) % 2];
+        g.beginPath();
+        g.ellipse(x, y + 8 * k, 7 * k, 6 * k, rand() * 0.6, 0, TAU);
+        g.fill();
+        g.stroke();
+      }
+    }
     g.lineWidth = 2 * k;
     for (let i = 0; i < 240; i++) {
       g.strokeStyle = t.groundSpecks[i % 3];
@@ -198,6 +224,53 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     return tex;
   };
 
+  /** The field's ground, shaped by its hills; slopes are a little darker so hills read clearly. */
+  function groundGeometry(world) {
+    const t = world.terrain, size = world.size;
+    if (!t) return flat(new THREE.PlaneGeometry(size, size)).translate(size / 2, 0, size / 2).setAttribute('color', new THREE.Float32BufferAttribute(new Array(4 * 3).fill(1), 3));
+    const { n, cell, h } = t, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), col = new Float32Array(n * n * 3), index = [];
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const k = j * n + i, x = Math.min(i * cell, size), z = Math.min(j * cell, size);
+        pos.set([x, h[k], z], k * 3);
+        uv.set([x / size, 1 - z / size], k * 2);
+        const sx = (h[k + (i < n - 1 ? 1 : 0)] - h[k - (i > 0 ? 1 : 0)]) / cell, sz = (h[k + (j < n - 1 ? n : 0)] - h[k - (j > 0 ? n : 0)]) / cell;
+        const shade = 1 - Math.min(0.28, Math.hypot(sx, sz) * 0.35) + Math.min(0.06, h[k] / 2000);
+        col.set([shade, shade, shade], k * 3);
+        if (i < n - 1 && j < n - 1) index.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // The marching-ant ring is painted onto the ground itself, so it follows every hill: a dark tint
+  // outside the ring, a band of marching ants along its edge and a dashed line for the next circle.
+  const ringU = { uRing: { value: new THREE.Vector3(0, 0, 1e6) }, uNext: { value: new THREE.Vector3(0, 0, 0) }, uTime: { value: 0 } };
+  function ringGround(material) {
+    material.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, ringU);
+      sh.vertexShader = 'varying vec3 vGround;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vGround = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform vec3 uRing;\nuniform vec3 uNext;\nuniform float uTime;\nvarying vec3 vGround;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  float rd = distance(vGround.xz, uRing.xy);
+  if (rd > uRing.z) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.27, 0.09, 0.04), 0.42);
+  if (abs(rd - uRing.z) < 10.0) {
+    float ant = fract(atan(vGround.z - uRing.y, vGround.x - uRing.x) * uRing.z / 22.0 - uTime * 1.6);
+    if (ant < 0.45) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.07, 0.03), 0.9);
+  }
+  if (uNext.z > 0.0) {
+    float nd = abs(distance(vGround.xz, uNext.xy) - uNext.z);
+    if (nd < 3.0 && fract(atan(vGround.z - uNext.y, vGround.x - uNext.x) * uNext.z / 28.0) < 0.55) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), 0.85);
+  }`);
+    };
+    return material;
+  }
+
   function buildStage(world) {
     if (stage) {
       scene.remove(stage.group);
@@ -213,8 +286,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     sun.color.set(look.sun);
 
     const size = world.size;
-    const ground = new THREE.Mesh(flat(new THREE.PlaneGeometry(size, size)), new THREE.MeshLambertMaterial({ map: repeating(groundPicture(world.theme, theme).clone(), size / 160) }));
-    ground.position.set(size / 2, 0, size / 2);
+    const ground = new THREE.Mesh(groundGeometry(world), ringGround(new THREE.MeshLambertMaterial({ map: repeating(groundPicture(world.theme, theme).clone(), size / 160), vertexColors: true })));
     const outside = new THREE.Mesh(flat(new THREE.PlaneGeometry(size * 7, size * 7)), new THREE.MeshLambertMaterial({ color: theme.outside }));
     outside.position.set(size / 2, -1, size / 2);
     group.add(ground, outside);
@@ -222,13 +294,13 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     const decorMat = new THREE.MeshLambertMaterial({ map: repeating(decorPicture(world.theme, theme).clone(), 1) });
     const solid = [...edgeParts(theme.edge, size), ...sceneryParts(world.theme, theme, size)];
     for (const d of world.decor) {
-      solid.push({ shape: 'box', at: [d.x, 0.6, d.y], size: [d.w, 1, d.h], dir: [0, 1, 0], normal: [-Math.sin(d.angle), 0, Math.cos(d.angle)], material: decorMat, line: false, uvScale: [d.w / 36, d.h / 36] });
+      solid.push({ shape: 'box', at: [d.x, gy(d.x, d.y) + 0.6, d.y], size: [d.w, 1, d.h], dir: [0, 1, 0], normal: [-Math.sin(d.angle), 0, Math.cos(d.angle)], material: decorMat, line: false, uvScale: [d.w / 36, d.h / 36] });
     }
     const canopies = [], covers = [], fakeWalls = [], houses = [];
     // buildings: walls (one group each, so they can fade when they hide you) and a roof that lifts off
     for (const b of world.buildings || []) {
-      const parts = buildingParts(b, world.walls.filter((w) => w.bld === b.id), world.obstacles.filter((o) => o.bld === b.id));
-      const walls = kit.buildStatic(parts.solid), roof = parts.roof.length ? kit.buildStatic(parts.roof) : null;
+      const parts = buildingParts(b, world.walls.filter((w) => w.bld === b.id), world.obstacles.filter((o) => o.bld === b.id)), cx = b.x + b.w / 2, cz = b.y + b.h / 2;
+      const walls = kit.buildStatic(onGround(parts.solid, cx, cz, 2)), roof = parts.roof.length ? kit.buildStatic(onGround(parts.roof, cx, cz, 2)) : null;
       group.add(walls);
       if (roof) group.add(roof);
       houses.push({ b, walls, roof, r: Math.hypot(b.w, b.h) / 2 });
@@ -236,25 +308,26 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     for (const o of world.obstacles) {
       if (o.bld !== undefined) continue;
       const parts = propParts(o, theme.props[o.prop]);
-      solid.push(...parts.solid);
+      solid.push(...onGround(parts.solid, o.x, o.y, 4));
       if (parts.canopy.length) {
-        const g = kit.buildStatic(parts.canopy);
+        const g = kit.buildStatic(onGround(parts.canopy, o.x, o.y, 4));
         group.add(g);
         canopies.push({ g, o });
       }
     }
     for (const w of world.walls) {
       if (w.bld !== undefined) continue;
+      const wx = w.x + w.w / 2, wz = w.y + w.h / 2;
       if (!w.fake) {
-        solid.push(...wallParts(w, theme.wall));
+        solid.push(...onGround(wallParts(w, theme.wall), wx, wz, 2));
         continue;
       }
-      const g = kit.buildStatic(wallParts(w, theme.wall));
+      const g = kit.buildStatic(onGround(wallParts(w, theme.wall), wx, wz, 2));
       group.add(g);
       fakeWalls.push({ g, w });
     }
     for (const b of world.cover) {
-      const g = kit.buildStatic(coverParts(b, theme.cover));
+      const g = kit.buildStatic(onGround(coverParts(b, theme.cover), b.x, b.y, 3));
       group.add(g);
       covers.push({ g, b });
     }
@@ -266,43 +339,34 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       hole.scale.set(20, 1, 12);
       rim.position.y = 0.8;
       hole.position.set(0, 1, 2);
-      g.position.set(b.x, 0, b.y);
+      g.position.set(b.x, gy(b.x, b.y), b.y);
       g.add(rim, hole);
       group.add(g);
       return { g, b, rim, hole };
     });
 
-    // the marching-ant ring: a dark tint outside it and two bands of ants that march around
-    const segs = 128, outPos = new Float32Array((segs + 1) * 2 * 3), outIdx = [];
-    for (let i = 0; i < segs; i++) {
-      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      outIdx.push(a, c, b, b, c, d);
-    }
-    const outGeo = new THREE.BufferGeometry();
-    outGeo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
-    outGeo.setIndex(outIdx);
-    const storm = new THREE.Mesh(outGeo, kit.basic('#46180a', { opacity: 0.4, side: THREE.DoubleSide }));
-    storm.frustumCulled = false;
-    storm.renderOrder = 2;
-    const antPic = picture('ants', 64, (g, s) => {
-      g.clearRect(0, 0, s, s);
-      g.fillStyle = '#2a1208';
-      for (let i = 0; i < 2; i++) g.fillRect(i * s / 2 + 4, s * 0.2, s * 0.18, s * 0.6);
+    // the ring's wall: a reddish haze of ants rising off the ground, see-through, fading upward
+    const wallPic = picture('antwall', 64, (g, sz) => {
+      const grad = g.createLinearGradient(0, sz, 0, 0);
+      grad.addColorStop(0, 'rgba(90,24,10,.55)');
+      grad.addColorStop(0.35, 'rgba(160,50,20,.22)');
+      grad.addColorStop(1, 'rgba(160,50,20,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, sz, sz);
     });
-    const bands = [[0, 7, -40], [11, 5, 30]].map(([extra, h, speed]) => {
-      const tex = antPic.clone();
-      tex.wrapS = THREE.RepeatWrapping;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 128, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, alphaTest: 0.3 }));
-      m.scale.y = h * 1.6;
-      group.add(m);
-      return { m, tex, extra, speed };
+    const antWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 128, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ map: wallPic, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    antWall.renderOrder = 2;
+    antWall.frustumCulled = false;
+    group.add(antWall);
+    // the recovery kitchens
+    const kitchens = world.kitchens.map((k) => {
+      const g = kit.buildStatic(onGround(kitchenParts(), k.x, k.y, 2).map((q) => ({ ...q, at: [q.at[0] + k.x, q.at[1], q.at[2] + k.y] })));
+      group.add(g);
+      return { g, k };
     });
-    group.add(storm);
-    const next = new THREE.Mesh(new THREE.BufferGeometry(), kit.basic('#ffffff', { opacity: 0.8 }));
-    group.add(next);
 
     scene.add(group);
-    stage = { world, group, canopies, covers, fakeWalls, houses, burrows, storm, segs, bands, next, nextKey: '' };
+    stage = { world, group, canopies, covers, fakeWalls, houses, burrows, antWall, kitchens };
   }
 
   /** Is the field point (x, y) within r of the line from the camera to the animal it follows? */
@@ -347,34 +411,15 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       rim.material = kit.basic('#7a5532', { opacity });
       hole.material = kit.basic('#2a1a10', { opacity });
     }
-    const { ring } = world, r = Math.max(1, ring.r), pos = stage.storm.geometry.attributes.position;
-    for (let i = 0; i <= stage.segs; i++) {
-      const a = (i / stage.segs) * TAU, c = Math.cos(a), s = Math.sin(a);
-      pos.setXYZ(i * 2, ring.x + c * r, 1.5, ring.y + s * r);
-      pos.setXYZ(i * 2 + 1, ring.x + c * 9000, 1.5, ring.y + s * 9000);
-    }
-    pos.needsUpdate = true;
-    stage.storm.geometry.computeBoundingSphere();
-    for (const band of stage.bands) {
-      const br = r + band.extra;
-      band.m.position.set(ring.x, 0, ring.y);
-      band.m.scale.x = band.m.scale.z = br;
-      band.tex.repeat.x = Math.max(1, Math.round((TAU * br) / 28));
-      band.tex.offset.x = (time * band.speed) / 28;
-    }
-    const key = ring.next.r < ring.r - 1 ? `${ring.next.x},${ring.next.y},${ring.next.r}` : '';
-    if (key !== stage.nextKey) {
-      stage.nextKey = key;
-      stage.next.geometry.dispose();
-      const dashes = [];
-      if (key) {
-        const n = Math.max(12, Math.floor((TAU * ring.next.r) / 28));
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU;
-          dashes.push(new THREE.BoxGeometry(16, 1, 4).rotateY(-a - Math.PI / 2).translate(ring.next.x + Math.cos(a) * ring.next.r, 1.2, ring.next.y + Math.sin(a) * ring.next.r));
-        }
-      }
-      stage.next.geometry = dashes.length ? kit.merge(dashes) : new THREE.BufferGeometry();
+    const { ring } = world, r = Math.max(1, ring.r);
+    ringU.uRing.value.set(ring.x, ring.y, r);
+    ringU.uNext.value.set(ring.next.x, ring.next.y, ring.next.r < ring.r - 1 ? ring.next.r : 0);
+    ringU.uTime.value = time;
+    stage.antWall.position.set(ring.x, -30, ring.y);
+    stage.antWall.scale.set(r, 230 + (world.terrain?.max || 0), r);
+    for (const { g, k } of stage.kitchens) {
+      g.visible = inRange(cam, k.x, k.y, 60);
+      if (g.visible) kit.setLook(g, k.used ? 'ghost' : 'normal');
     }
   }
 
@@ -411,18 +456,19 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       const seen = f.alive && f.air?.phase !== 'ride' && canSee(observer, f) && inRange(cam, f.x, f.y) && !(cam.view === 'first' && f === observer);
       view.model.root.visible = view.extras.visible = seen;
       if (!seen) continue;
-      const { lift, offset, melee, food } = view.rig.pose(f, time, dt);
+      const { lift, offset, melee, food } = view.rig.pose(f, time, dt), base = gy(f.x, f.y);
+      view.model.root.position.y += base;
       if (f.air) view.model.root.position.y += f.air.z; // gliding down
       if (f.downed) { // knocked down: lying on its front
         view.model.bones.spin.rotation.x = 1.25;
-        view.model.root.position.y = 0;
+        view.model.root.position.y = base;
       }
       // anyone right in front of a third or first person camera fades, so they don't block the view
       const close = isPov(cam) && f !== observer && camera.position.distanceTo(view.model.root.position) < 150;
       kit.setLook(view.model.root, f.flash > 0 ? 'flash' : f.hidden || close ? 'ghost' : 'normal');
       putFlat(shadows, f.x, 0.4, f.y, f.r * (lift ? 0.8 : 0.95), f.r * (lift ? 0.6 : 0.75));
       const mid = lift + f.r * 1.05;
-      view.extras.position.set(f.x, 0, f.y);
+      view.extras.position.set(f.x, base, f.y);
       view.shield.visible = hasStatus(f, 'shield');
       view.shield.position.y = mid;
       view.shield.scale.setScalar(f.r * 1.45);
@@ -438,7 +484,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
         view.model.bones.hand.getWorldPosition(tmp);
         const aim = food === 'hotdog' || food === 'chili';
         const rot = melee ? screenAngle(f.angle + offset) : aim ? screenAngle(f.angle) : 0;
-        sprites.add(foodPic(food), tmp.x, tmp.y + 2, tmp.z, f.r * (melee ? 0.36 : 0.34) / FOOD_PX, { rot, opacity: f.hidden ? 0.5 : 1, order: 3 });
+        sprites.add(foodPic(food), tmp.x, tmp.y + 2, tmp.z, f.r * (melee ? 0.36 : 0.34) / FOOD_PX, { rot, opacity: f.hidden ? 0.5 : 1, order: 3, abs: true });
       }
       if (hasStatus(f, 'burn')) {
         for (let i = 0; i < 3; i++) sprites.add(dotPic(), f.x + (i - 1) * f.r * 0.55, mid + f.r + Math.abs(Math.sin(time * 9 + i * 2)) * 8, f.y, 10 - (i % 2) * 2, { color: i % 2 ? '#ffd23a' : '#ff5a1f', order: 4 });
@@ -464,7 +510,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     if (!chef.here) return;
     const look = observer ? facingFor(Math.atan2(observer.y - chef.y, observer.x - chef.x)) : 0;
     chefFacing += angleDiff(look, chefFacing) * Math.min(1, dt * 4);
-    m.root.position.set(chef.x, Math.abs(Math.sin(time * 4)) * 1.5, chef.y);
+    m.root.position.set(chef.x, gy(chef.x, chef.y) + Math.abs(Math.sin(time * 4)) * 1.5, chef.y);
     m.root.rotation.y = chefFacing;
     const breathe = 1 + 0.025 * Math.sin(time * 3);
     m.root.scale.set(CHEF_SIZE / Math.sqrt(breathe), CHEF_SIZE * breathe, CHEF_SIZE / Math.sqrt(breathe));
@@ -477,7 +523,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     b.pot.localToWorld(tmp.set(...STEAM_FROM));
     for (let i = 0; i < 3; i++) { // puffs of steam rising from the pot
       const k = (time * 0.8 + i / 3) % 1;
-      sprites.add(dotPic(), tmp.x + Math.sin(k * 9 + i) * 4, tmp.y + k * 30, tmp.z, 6 + k * 8, { color: '#ffffff', opacity: 0.75 * (1 - k), order: 4 });
+      sprites.add(dotPic(), tmp.x + Math.sin(k * 9 + i) * 4, tmp.y + k * 30, tmp.z, 6 + k * 8, { color: '#ffffff', opacity: 0.75 * (1 - k), order: 4, abs: true });
     }
   }
 
@@ -496,7 +542,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     list[i].visible = true;
     return list[i];
   };
-  const leafAt = pooled(leaves, leafModel), crateAt = pooled(crates, crateModel);
+  const cardModel = kit.buildStatic(cardParts()), cards = [];
+  const leafAt = pooled(leaves, leafModel), crateAt = pooled(crates, crateModel), cardAt = pooled(cards, cardModel);
 
   function drawSky(world, time, cam, viewerTeam) {
     const d = world.drop;
@@ -510,7 +557,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     for (const f of world.fighters) {
       if (!f.alive || f.air?.phase !== 'glide' || !inRange(cam, f.x, f.y)) continue;
       const g = leafAt(n++);
-      g.position.set(f.x, f.air.z, f.y);
+      g.position.set(f.x, gy(f.x, f.y) + f.air.z, f.y);
       g.scale.setScalar(f.r);
       g.rotation.set(Math.sin(time * 2.6 + f.id) * 0.1, facingFor(f.angle), Math.sin(time * 2 + f.id) * 0.08);
       putFlat(shadows, f.x, 0.4, f.y, f.r * 0.7, f.r * 0.5);
@@ -519,7 +566,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     let c = 0;
     for (const crate of world.airdrops) {
       const g = crateAt(c++);
-      g.position.set(crate.x, crate.z, crate.y);
+      g.position.set(crate.x, gy(crate.x, crate.y) + crate.z, crate.y);
       g.rotation.set(0, time * 0.3, Math.sin(time * 1.5) * 0.06);
       putFlat(shadows, crate.x, 0.4, crate.y, 26, 22);
       for (let k = 0; k < 8; k++) { // a yellow smoke column marks where it will land
@@ -545,6 +592,15 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       if (glow) sprites.add(dotPic(), item.x, y, item.y - 2, 46, { color: glow, opacity: 0.35 + 0.2 * Math.sin(time * 4 + item.id), order: 1 });
       sprites.add(lootPic(item), item.x, y, item.y, 11 / ICON_PX, { rot: item.kind === 'box' ? Math.sin(time * 3 + item.id) * 0.08 : 0, order: 2 });
     }
+    let nc = 0;
+    for (const card of world.cards) { // fallen teammates' lunch cards, turning slowly (your team only)
+      if (card.team !== observer?.team || !inRange(cam, card.x, card.y)) continue;
+      const g = cardAt(nc++);
+      g.position.set(card.x, gy(card.x, card.y) + 6 + Math.sin(time * 3 + card.id) * 3, card.y);
+      g.rotation.y = time * 1.5;
+      sprites.add(dotPic(), card.x, 16, card.y, 50, { color: '#4aa8ff', opacity: 0.35 + 0.15 * Math.sin(time * 4), order: 1 });
+    }
+    for (let i = nc; i < cards.length; i++) cards[i].visible = false;
     drawChef3d(world.chef, observer, time, dt);
     for (const s of world.shots) {
       const food = FOODS[s.food];
@@ -583,7 +639,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     for (const p of fx.particles) {
       if (particles.count >= LIMITS.particles) break;
       const size = p.size * Math.min(1, p.life * 2.5);
-      tmpM.compose(tmp.set(p.x, 10 + p.life * 30, p.y), camQ, new THREE.Vector3(size, size, size));
+      tmpM.compose(tmp.set(p.x, gy(p.x, p.y) + 10 + p.life * 30, p.y), camQ, new THREE.Vector3(size, size, size));
       particles.setMatrixAt(particles.count, tmpM);
       particles.setColorAt(particles.count++, tmpC.set(p.color.startsWith('rgba') ? '#ffffff' : p.color));
     }
@@ -597,7 +653,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       const m = poolMesh(lines, i, lineGeo), len = distXY(l.x, l.y, l.tx, l.ty);
       m.material.color.set(l.color || '#ff7eb6');
       m.material.opacity = 1;
-      m.position.set(l.x, 22, l.y);
+      m.position.set(l.x, gy(l.x, l.y) + 22, l.y);
       m.rotation.set(0, -Math.atan2(l.ty - l.y, l.tx - l.x), 0);
       m.scale.set(len, l.width || 8, l.width || 8);
     });
@@ -606,7 +662,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       const m = poolMesh(rings, i, ringGeo), k = r.r * (1.2 - r.life / 0.35);
       m.material.color.set(r.color);
       m.material.opacity = r.life / 0.35;
-      m.position.set(r.x, 2, r.y);
+      m.position.set(r.x, gy(r.x, r.y) + 2, r.y);
       m.scale.set(k, 1, k);
     });
     for (let i = fx.rings.length; i < rings.length; i++) rings[i].visible = false;
@@ -634,28 +690,33 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     const v = VIEWS[cam.view], aspect = cam.width / Math.max(1, cam.height), yaw = cam.yaw ?? observer.angle, pitch = cam.pitch || 0;
     const fx = Math.cos(yaw), fz = Math.sin(yaw), ride = observer.air?.phase === 'ride';
     // riders sit in the basket under the balloon; everyone else is wherever their model is
-    const lift = ride ? DROP.height + 70 - 72 : observer.air ? observer.air.z : fighters.get(observer.id)?.model.root.position.y || 0;
+    const base = gy(observer.x, observer.y), root = fighters.get(observer.id)?.model.root;
+    const lift = ride ? DROP.height + 70 - 72 : observer.air ? base + observer.air.z : root?.visible ? Math.max(base, root.position.y) : base;
     camera.aspect = aspect;
     camera.fov = aspect < 1 ? v.fov * 1.3 : v.fov; // tall phone screens see a little more
     camera.near = v.near;
     if (cam.view === 'first') {
       const bob = observer.moving && !lift ? Math.sin(time * 13) * v.bob : 0;
-      const eyeY = lift + observer.r * v.eye + bob, ex = observer.x + fx * observer.r * 0.45, ez = observer.y + fz * observer.r * 0.45;
+      // riding: lean out over the basket's rim (not up inside the balloon) and look a little down at the island
+      const out = ride ? 34 : observer.r * 0.45, eyeY = ride ? DROP.height + 4 : lift + observer.r * v.eye + bob;
+      const ex = observer.x + fx * out, ez = observer.y + fz * out, tilt = ride ? pitch - 0.4 : pitch;
       camera.position.set(ex + cam.ox * 0.3, eyeY, ez + cam.oy * 0.3);
-      camera.lookAt(ex + fx * 100, eyeY + Math.tan(pitch) * 100, ez + fz * 100);
+      camera.lookAt(ex + fx * 100, eyeY + Math.tan(tilt) * 100, ez + fz * 100);
     } else {
       const tx = cam.x, tz = cam.y; // the smoothed follow point, so the camera glides
       const want = ride ? v.back * 2.4 : observer.air ? v.back : clearBack(world, tx, tz, fx, fz, v.back); // pulled back past the balloon
       // slide in quickly when something gets in the way, and back out gently
       povBack = povBack === null ? want : povBack + (want - povBack) * (want < povBack ? 0.35 : 0.06);
       const back = povBack;
-      camera.position.set(tx - fx * back + cam.ox, lift + v.up * (ride ? 1.6 : 1) - pitch * 170, tz - fz * back + cam.oy);
+      const cx = tx - fx * back + cam.ox, cz = tz - fz * back + cam.oy;
+      camera.position.set(cx, Math.max(lift + v.up * (ride ? 1.6 : 1) - pitch * 170, gy(cx, cz) + 30), cz); // never inside a hill behind you
       camera.lookAt(tx + fx * v.ahead, lift + v.lookAt + pitch * 220, tz + fz * v.ahead);
     }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    scene.fog.near = v.fogNear + lift;
-    scene.fog.far = v.far + lift * 1.5;
+    const high = lift - base; // how far above the ground you are (riding, gliding)
+    scene.fog.near = v.fogNear + high;
+    scene.fog.far = v.far + high * 1.5;
   }
 
   // ---- the camera: tilted, following the same point as the 2D camera ----
@@ -672,7 +733,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     const tx = cam.x + cam.ox, tz = cam.y + cam.oy;
     camera.aspect = aspect;
     // in the air, the camera rises with you so the balloon or your leaf stays in view
-    const up = observer?.air ? (observer.air.phase === 'ride' ? DROP.height : observer.air.z) * 0.7 : 0;
+    const up = (observer?.air ? (observer.air.phase === 'ride' ? DROP.height : observer.air.z) * 0.7 : 0) + gy(cam.x, cam.y);
     camera.position.set(tx, up + dist * Math.sin(CAMERA.pitch), tz + dist * Math.cos(CAMERA.pitch));
     camera.lookAt(tx, up, tz);
     camera.updateProjectionMatrix();
@@ -686,7 +747,13 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   function toWorld(sx, sy) {
     ndc.set((sx / width) * 2 - 1, -(sy / height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.ray.intersectPlane(aimPlane, tmp);
+    // aim at body height above the ground under the pointer: settle onto the hills in a few steps
+    aimPlane.constant = -(CAMERA.aimHeight + gy(lastCam?.x ?? 0, lastCam?.y ?? 0));
+    let hit = ray.ray.intersectPlane(aimPlane, tmp);
+    for (let i = 0; hit && here?.terrain && i < 3; i++) {
+      aimPlane.constant = -(CAMERA.aimHeight + gy(hit.x, hit.z));
+      hit = ray.ray.intersectPlane(aimPlane, tmp);
+    }
     return hit ? { x: hit.x, y: hit.z } : { x: camera.position.x, y: camera.position.z - 5000 };
   }
 
@@ -743,7 +810,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   function drawPings(c, world, observer, myTeam) {
     for (const pg of world.pings) {
       if (pg.team !== myTeam) continue;
-      const p = project(pg.x, 150, pg.y);
+      const p = project(pg.x, gy(pg.x, pg.y) + 150, pg.y);
       if (!p) continue;
       const [color, label] = PING_LOOK[pg.kind], x = Math.max(30, Math.min(width - 30, p.x)), y = Math.max(90, Math.min(height - 120, p.y));
       c.globalAlpha = Math.min(1, pg.life);
@@ -766,7 +833,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
 
   /** The aim mark for the third and first person views, and a red ring on the helped target. */
   function drawCrosshair(c, cam, observer, world, fx) {
-    const yaw = cam.yaw ?? observer.angle, p = project(observer.x + Math.cos(yaw) * 320, CAMERA.aimHeight, observer.y + Math.sin(yaw) * 320);
+    const yaw = cam.yaw ?? observer.angle, ax = observer.x + Math.cos(yaw) * 320, az = observer.y + Math.sin(yaw) * 320;
+    const p = project(ax, CAMERA.aimHeight + gy(ax, az), az);
     const target = world.fighters[cam.assist];
     if (target?.alive) {
       const t = project(target.x, (fighters.get(target.id)?.model.root.position.y || 0) + target.r, target.y);
@@ -814,7 +882,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const item of world.loot) {
       if (item.kind !== 'weapon' || (pov && distXY(item.x, item.y, observer.x, observer.y) > 700)) continue;
-      const p = project(item.x, 0, item.y);
+      const p = project(item.x, gy(item.x, item.y), item.y);
       if (!p || p.x < -20 || p.y < -20 || p.x > width + 20 || p.y > height + 20) continue;
       const k = freshness(item.weapon);
       c.fillStyle = 'rgba(42,26,20,.8)';
@@ -824,7 +892,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     }
     const chef = world.chef;
     if (chef.here) {
-      const p = project(chef.x, CHEF_SIZE * 4.2, chef.y);
+      const p = project(chef.x, gy(chef.x, chef.y) + CHEF_SIZE * 4.2, chef.y);
       if (p) outlinedText(c, `Chef · ${chef.uses} left`, p.x, p.y, 15, '#fff', 'center');
     }
     for (const f of world.fighters) {
@@ -851,7 +919,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       c.fillRect(p.x - 19, p.y - 3, 38 * Math.max(0, f.hp / f.maxHp), 4);
     }
     for (const f of fx.floats) {
-      const p = project(f.x, 40 + (1.1 - f.life) * 40, f.y + 40);
+      const p = project(f.x, gy(f.x, f.y) + 40 + (1.1 - f.life) * 40, f.y + 40);
       if (!p) continue;
       c.globalAlpha = Math.min(1, f.life * 2);
       outlinedText(c, f.text, p.x, p.y, f.text.length > 4 ? 16 : 18, f.color, 'center');
@@ -882,6 +950,7 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     render(world, fx, cam, viewerId, observer, time) {
       const dt = Math.min(0.1, Math.max(0, time - lastTime));
       lastTime = time;
+      here = world;
       if (!stage || stage.world !== world) buildStage(world);
       lastCam = cam;
       cam.toWorld = toWorld;
