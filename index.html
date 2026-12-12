@@ -64,45 +64,61 @@
 </div>
 
 <section class="screen" id="menu">
-  <div class="panel">
-    <header class="title"><h1>Food Fight</h1><p>Twenty Philippine animals, nine real places. Fight solo or in teams; the last critter (or team) standing wins.</p></header>
-    <h2>Pick your fighter</h2>
-    <div class="segs role-tabs" id="roleTabs" role="group" aria-label="Show animals by role"></div>
-    <div class="roster" id="roster"></div>
-    <div class="picked">
-      <canvas class="preview" id="animalPreview" width="320" height="320" aria-label="Your animal in 3D"></canvas>
-      <p class="skill-info" id="skillInfo"></p>
+  <div class="panel menu">
+    <header class="title"><h1>Food Fight</h1><p>Philippine animals battle it out with food. Last one standing wins!</p></header>
+    <nav class="menu-tabs" role="tablist" aria-label="Menu">
+      <button class="tab" type="button" role="tab" data-view="viewPlay" aria-selected="true">Play</button>
+      <button class="tab" type="button" role="tab" data-view="viewHow" aria-selected="false">How to play</button>
+      <button class="tab" type="button" role="tab" data-view="viewGuides" aria-selected="false">Guides</button>
+    </nav>
+    <div class="view" id="viewPlay" role="tabpanel">
+      <div class="menu-grid">
+        <div class="pick-col">
+          <div class="segs role-tabs" id="roleTabs" role="group" aria-label="Show animals by role"></div>
+          <div class="roster" id="roster"></div>
+        </div>
+        <aside class="side-col">
+          <canvas class="preview" id="animalPreview" width="320" height="320" aria-label="Your animal in 3D"></canvas>
+          <p class="skill-info" id="skillInfo"></p>
+        </aside>
+      </div>
+      <div class="settings">
+        <div class="set map-set">
+          <h3><label for="mapChoice">Map</label></h3>
+          <div class="map-pick">
+            <canvas class="preview" id="mapPreview" width="320" height="320" aria-label="The map's scenic spot in 3D"></canvas>
+            <div><select class="sel" id="mapChoice"></select><p class="map-info" id="mapInfo"></p></div>
+          </div>
+        </div>
+        <div class="set"><h3>Mode</h3><div class="segs" id="modeChoice"></div><p class="map-info" id="modeInfo"></p></div>
+        <div class="set"><h3>CPU difficulty</h3><div class="segs" id="levelChoice"></div></div>
+        <div class="set"><h3>Camera</h3><div class="segs" id="viewChoice"></div><p class="map-info" id="viewInfo"></p></div>
+      </div>
     </div>
-    <div class="options">
-      <div><h3>Map</h3><div class="segs" id="mapChoice"></div>
-        <div class="map-pick"><canvas class="preview" id="mapPreview" width="320" height="320" aria-label="The map's scenic spot in 3D"></canvas><p class="map-info" id="mapInfo"></p></div></div>
-      <div><h3>CPU difficulty</h3><div class="segs" id="levelChoice"></div>
-        <h3>Mode</h3><div class="segs" id="modeChoice"></div><p class="map-info" id="modeInfo"></p>
-        <h3>Camera</h3><div class="segs" id="viewChoice"></div><p class="map-info" id="viewInfo"></p></div>
-    </div>
-    <p class="map-info" id="loadInfo"></p>
-    <div class="go">
-      <button class="btn" id="playBtn" type="button">Play</button>
-      <button class="btn alt" id="tossBtn" type="button">Minigame: Food Toss</button>
-      <button class="btn alt" id="onlineBtn" type="button" disabled title="Coming in a later update">Online lobby (soon)</button>
-    </div>
-    <p class="hint" id="record"></p>
-    <p class="credit" id="credit">© 2026 kenlising. All rights reserved.</p>
-    <details>
-      <summary>How to play</summary>
-      <div class="howto">
+    <div class="view howto" id="viewHow" role="tabpanel" hidden>
+      <section class="how"><h3>The basics</h3>
         <p>Everyone starts with dinner rolls. Grab better food from the ground: <b>melee</b>, <b>ranged</b> or <b>support</b>, and you can carry <b>two</b>. Each animal has a role (Assault, Tank, Scout or Support) that makes some food work better for them, a skill, and an <b>ultimate</b> that charges up as you fight. Food wears down as you use it and slowly goes stale, and better quality hits harder. Hurt? <b>Eat</b> what you're holding to heal. Pick up to <b>three armor pieces</b> (helmet, vest, shoes), and when the <b>chef</b> turns up, hand over a food to upgrade one. Stay inside the ring before the marching ants catch you.</p>
+        <p>Lunchboxes are a gamble: most give a buff, some a debuff. Some walls are fake and hide secret rooms with the best food, and burrows pop you out across the map.</p>
+      </section>
+      <section class="how"><h3>The drop</h3>
         <p>Every match starts on the <b>Fiesta Balloon</b>. Once it's over the island you can <b>jump whenever you like</b> (the big <b>Jump!</b> button, Space or a click); everyone left on board is dropped before it leaves the ring. Steer your banana leaf to a landing spot. The ring closes somewhere different every match, and the ants wait until everyone has landed. From the second ring on, the chef sends <b>air deliveries</b>: crates that float down (watch for the yellow smoke) and burst into the best food and armor.</p>
+      </section>
+      <section class="how"><h3>The ground</h3>
         <p>The ground isn't flat: <b>hills</b> hide you from rivals on the other side and stop thrown food, climbing is slower than running downhill, and hits from <b>high ground</b> land harder.</p>
         <p>Every map has <b>cliffs</b>: raised plateaus with sheer rock sides. You can only climb up by a plateau's <b>ramp</b> (or leap up with a jumping skill), but you can drop off the edge anywhere. Cliffs block sight and food, so they're great for ambushes.</p>
         <p><b>Sneak</b> in tall grass: while you're hidden, rivals only spot you up close. Keep still (the chip says <b>Sneaking</b>) and they have to come even closer. Attacking gives you away for a moment.</p>
+      </section>
+      <section class="how"><h3>Fighting</h3>
         <p><b>Melee</b> food fights back against throwers: a swing <b>lunges</b> at a rival just out of reach, knocks thrown food back at whoever threw it, and you move a little quicker while holding it. Aim help nudges your throws toward the rival nearest your aim and leads them when they run.</p>
         <p>Carry <b>two of the same melee food</b> to <b>dual wield</b> (the chip says <b>Dual wield</b>): quicker swings that hit a bit harder, a longer lunge, quicker feet, a burst of speed after every hit to get away, and a <b>backstab</b> for extra damage when you hit a rival from behind or swing out of hiding. Hit and run!</p>
+      </section>
+      <section class="how"><h3>Teams</h3>
         <p>In team modes you get <b>knocked down</b> instead of out while a teammate is standing: crawl to them and they can revive you (stand close and press <kbd>E</kbd>). Wait too long and you bleed out. A team is out when nobody on it is left standing.</p>
         <p>Out for good? You leave a <b>lunch card</b> behind for a while. A teammate can pick it up (<kbd>E</kbd>) and take it to a <b>Recovery Kitchen</b> (the orange pots on the map): stay there while it cooks and you're back, gliding in with half your health. Each kitchen works once.</p>
         <p>In team modes your teammates have <b>blue</b> rings and can't be hurt by you. Teams start together and your CPU teammates stick with you and come to help. Squads drops 12 teams of 5 onto a much bigger map.</p>
         <p>Your squad follows its <b>leader</b> (★): you, to start with. In the balloon, ping (<kbd>Z</kbd>, or tap the minimap) to pick where the squad lands; it jumps when the leader does. <kbd>L</kbd> hands the lead to the next teammate, and <kbd>B</kbd> lets you <b>go solo</b> (or rejoin). The buttons are under your squad list.</p>
-        <p>Lunchboxes are a gamble: most give a buff, some a debuff. Some walls are fake and hide secret rooms with the best food, and burrows pop you out across the map.</p>
+      </section>
+      <section class="how"><h3>Controls</h3>
         <ul class="keys">
           <li><kbd>W A S D</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> attack</li>
           <li>Third and first person: click the game, then the <kbd>Mouse</kbd> turns you · <kbd>W S</kbd> forward and back · <kbd>A D</kbd> step sideways · <kbd>←</kbd> <kbd>→</kbd> turn. Throws lock onto a rival near the middle of your view.</li>
@@ -111,28 +127,25 @@
           <li><kbd>Z</kbd> or middle-click ping (mark a rival, food or a place for your team) · <kbd>Esc</kbd> pause · <kbd>M</kbd> mute</li>
           <li>Touch: drag the left side to move, drag the right side to aim and attack. In third and first person, drag the right side to look around and hold the attack button to attack (it says <b>Swing</b> with melee food and <b>Throw</b> with thrown food).</li>
         </ul>
+      </section>
+    </div>
+    <div class="view" id="viewGuides" role="tabpanel" hidden>
+      <div class="segs guide-tabs" id="guideTabs" role="group" aria-label="Pick a guide"></div>
+      <div class="guide" id="encyclopedia"></div>
+      <div class="guide" id="roles" hidden></div>
+      <div class="guide" id="pantry" hidden></div>
+      <div class="guide" id="armorGuide" hidden></div>
+      <div class="guide box-guide" id="boxes" hidden></div>
+    </div>
+    <div class="go-bar">
+      <p class="map-info" id="loadInfo"></p>
+      <div class="go">
+        <button class="btn" id="playBtn" type="button">Play</button>
+        <button class="btn alt" id="tossBtn" type="button">Food Toss</button>
       </div>
-    </details>
-    <details>
-      <summary>Animal encyclopedia</summary>
-      <div id="encyclopedia"></div>
-    </details>
-    <details>
-      <summary>Animal roles</summary>
-      <div id="roles"></div>
-    </details>
-    <details>
-      <summary>The pantry</summary>
-      <div id="pantry"></div>
-    </details>
-    <details>
-      <summary>Armor &amp; the chef</summary>
-      <div id="armorGuide"></div>
-    </details>
-    <details>
-      <summary>Lunchboxes</summary>
-      <div class="box-guide" id="boxes"></div>
-    </details>
+      <p class="hint" id="record"></p>
+      <p class="credit" id="credit">© 2026 kenlising. All rights reserved.</p>
+    </div>
   </div>
 </section>
 
