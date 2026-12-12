@@ -103,6 +103,10 @@ export function handleEvents(fx, world, events, { viewerId, cam, audio }) {
       case 'touchdown': ring(fx, e.x, e.y, 60, '#ffffff'); burst(fx, e.x, e.y, '#c8a070', 10, 160, 5); if (e.id === viewerId) audio.play('swing'); break;
       case 'down': burst(fx, e.x, e.y, '#ff5a3a', 14, 180, 5); play('ko', e); if (e.by === viewerId) markHit(fx, 'down'); break;
       case 'revived': ring(fx, e.x, e.y, 70, '#7be05a'); burst(fx, e.x, e.y, '#7be05a', 14, 140, 5); play('heal', e); break;
+      case 'recalled': ring(fx, e.x, e.y, 110, '#ff8a3a'); burst(fx, e.x, e.y, '#ffd23a', 20, 180, 6); play('heal', e); break;
+      case 'cardTaken': play('pickup', e); break;
+      case 'lunge': burst(fx, e.tx, e.ty, '#ffffff', 8, 120, 4); break;
+      case 'deflect': ring(fx, e.x, e.y, 36, '#ffffff'); play('block', e); break;
       case 'airdropIncoming': audio.play('secret'); break;
       case 'airdropLanded': ring(fx, e.x, e.y, 120, '#ffd23a'); burst(fx, e.x, e.y, '#ffd23a', 24, 260, 6); play('boom', e); break;
       case 'ping': if (world.fighters[viewerId]?.team === e.team) audio.play('pickup'); break;
