@@ -1,12 +1,13 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Attacking, flying food, damage and knockouts.
-import { FIGHTER, RING, ULT, MELEE, DUAL } from '../core/config.js';
+import { FIGHTER, RING, ULT, MELEE, DUAL, COMBO } from '../core/config.js';
 import { pushOutOfSolids, lineOfSight } from '../world/map.js';
 import { emit } from '../core/events.js';
 import { angleDiff, clamp, distXY, removeWhere, circleHitsRect, unit } from '../shared/math.js';
 import { FOODS, PAW } from '../items/foods.js';
 import { weaponPower } from '../items/quality.js';
-import { activeWeapon, autoSelect, wear, isDualWield } from '../items/inventory.js';
+import { activeWeapon, autoSelect, wear, isDualWield, comboOf } from '../items/inventory.js';
+import { COMBOS } from '../items/combos.js';
 import { addWeaponLoot, addArmorLoot } from '../items/loot.js';
 import { absorbWithArmor, armorPieces, emptyArmor } from '../items/armor.js';
 import { isOutside, stormDps } from '../world/ring.js';
@@ -31,6 +32,8 @@ export function attack(world, f) {
   if (f.cooldown > 0 || f.eating || isBusy(f)) return false;
   autoSelect(f);
   const weapon = activeWeapon(f), type = weapon ? weapon.type : PAW, food = FOODS[type];
+  const combo = food.kind === 'melee' && comboOf(f);
+  if (combo && comboReady(world, f)) return finisher(world, f, combo);
   const dual = food.kind === 'melee' && isDualWield(f); // two of the same melee food: quicker, harder swings
   const power = (weapon ? weaponPower(weapon) : 1) * statMul(f, 'damage') * roleMul(f, `${food.role}Damage`) * (dual ? DUAL.damage : 1);
   f.cooldown = food.cooldown * statMul(f, 'cooldown') * roleMul(f, `${food.role}Cooldown`) * (dual ? DUAL.cooldown : 1);
@@ -44,6 +47,72 @@ export function attack(world, f) {
   // dual wielding swings each paw in turn, so both foods wear down evenly
   if (dual) f.hand = 1 - (f.hand || 0);
   if (weapon) wear(world, f, dual ? f.hand : f.active, food.role === 'support' ? roleMul(f, 'supportWear') : 1);
+  // a combo pair swings each paw in turn too: one food, then the other
+  if (combo && f.slots[1 - f.active]) f.active = 1 - f.active;
+  return true;
+}
+
+/** Has this fighter landed enough combo hits in a row, recently enough, for the finisher? */
+function comboReady(world, f) {
+  const c = f.combo;
+  if (!c || world.time - c.at > COMBO.window) return false;
+  return c.hits >= COMBO.build;
+}
+
+/** Counts a landed combo-pair hit toward the finisher (a gap longer than the window starts again). */
+function countComboHit(world, f) {
+  const c = f.combo && world.time - f.combo.at <= COMBO.window ? f.combo : { hits: 0, at: 0 };
+  f.combo = { hits: c.hits + 1, at: world.time };
+  if (f.combo.hits === COMBO.build) emit(world, 'comboready', { id: f.id, combo: comboOf(f) });
+}
+
+/** The pair's own big move (see combos.js). Uses both foods, then the build starts again. */
+function finisher(world, f, key) {
+  const c = COMBOS[key], [a, b] = f.slots;
+  const power = ((weaponPower(a) + weaponPower(b)) / 2) * statMul(f, 'damage') * roleMul(f, 'meleeDamage');
+  f.cooldown = Math.max(FOODS[a.type].cooldown, FOODS[b.type].cooldown) * COMBO.cooldown * statMul(f, 'cooldown') * roleMul(f, 'meleeCooldown');
+  f.combo = null;
+  f.swing = FIGHTER.swingTime * COMBO.swing;
+  f.reveal = FIGHTER.revealTime;
+  const from = { x: f.x, y: f.y }, ux = Math.cos(f.angle), uy = Math.sin(f.angle);
+  const hit = new Set();
+  const strike = (t, dx, dy, d) => {
+    hit.add(t.id);
+    hurt(world, t, c.damage * power * highGround(world, f, t), f, c.name, false, true);
+    const force = c.knockback < 0 ? Math.max(c.knockback, -(d - f.r - t.r) * FIGHTER.knockDecay) : c.knockback;
+    knock(t, dx / (d || 1), dy / (d || 1), force);
+    if (c.stun) applyStatus(t, 'stun', c.stun, 0, f.id);
+    if (c.slow) applyStatus(t, 'chilled', c.slow, 0, f.id);
+  };
+  if (c.dash) { // charge forward, hitting everyone close to the line
+    f.x += ux * c.dash;
+    f.y += uy * c.dash;
+    pushOutOfSolids(world, f);
+    emit(world, 'lunge', { id: f.id, x: from.x, y: from.y, tx: f.x, ty: f.y });
+    for (const t of world.fighters) {
+      if (!isFoe(f, t) || !canBeHit(t)) continue;
+      const along = (t.x - from.x) * ux + (t.y - from.y) * uy, side = Math.abs((t.x - from.x) * -uy + (t.y - from.y) * ux);
+      if (along > -t.r && along < c.dash + c.reach && side < c.reach * 0.6 + t.r) strike(t, t.x - from.x, t.y - from.y, Math.hypot(t.x - from.x, t.y - from.y));
+    }
+  } else if (c.blast) { // a shockwave a little ahead
+    const bx = f.x + ux * c.blast.at, by = f.y + uy * c.blast.at;
+    for (const t of world.fighters) {
+      if (!isFoe(f, t) || !canBeHit(t)) continue;
+      const dx = t.x - bx, dy = t.y - by, d = Math.hypot(dx, dy);
+      if (d < c.blast.r + t.r) strike(t, t.x - f.x, t.y - f.y, Math.hypot(t.x - f.x, t.y - f.y));
+    }
+  } else { // a sweep: an arc in front, or all the way round
+    for (const t of world.fighters) {
+      if (!isFoe(f, t) || !canBeHit(t)) continue;
+      const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy);
+      if (d > c.reach + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > c.arc) continue;
+      if (c.arc < 3 && !lineOfSight(world, f.x, f.y, t.x, t.y)) continue;
+      strike(t, dx, dy, d);
+    }
+  }
+  emit(world, 'combo', { id: f.id, x: f.x, y: f.y, angle: f.angle, combo: key, hits: hit.size, blast: c.blast ? { x: f.x + ux * c.blast.at, y: f.y + uy * c.blast.at, r: c.blast.r } : null });
+  wear(world, f, 0, COMBO.wear);
+  wear(world, f, 1, COMBO.wear);
   return true;
 }
 
@@ -105,16 +174,19 @@ function swing(world, f, type, food, power, dual = false) {
     if (!isFoe(f, t) || !canBeHit(t)) continue;
     const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy) || 1;
     if (d > food.range + t.r || Math.abs(angleDiff(Math.atan2(dy, dx), f.angle)) > food.arc) continue;
-    // dual wielders backstab: extra damage from behind the rival, or out of hiding
-    const back = dual && (sneaky || Math.abs(angleDiff(Math.atan2(dy, dx), t.angle)) < DUAL.backArc);
+    // dual wielders and scouts backstab: extra damage from behind the rival, or out of hiding
+    const flanker = dual || roleMul(f, 'backstab') > 1;
+    const back = flanker && !food.natural && (sneaky || Math.abs(angleDiff(Math.atan2(dy, dx), t.angle)) < DUAL.backArc);
     if (back) emit(world, 'backstab', { id: f.id, target: t.id, x: t.x, y: t.y });
-    hurt(world, t, food.damage * power * highGround(world, f, t) * (back ? DUAL.backstab : 1), f, food.name);
+    const backMul = back ? (dual ? DUAL.backstab : 1) * roleMul(f, 'backstab') : 1;
+    hurt(world, t, food.damage * power * highGround(world, f, t) * backMul, f, food.name, false, true);
     landed = true;
     // A pull (negative knockback) stops short of the attacker instead of flinging past.
     const force = food.knockback < 0 ? Math.max(food.knockback, -(d - f.r - t.r) * FIGHTER.knockDecay) : food.knockback;
     knock(t, dx / d, dy / d, force);
     if (food.stun) applyStatus(t, 'stun', food.stun, 0, f.id);
   }
+  if (landed && comboOf(f)) countComboHit(world, f);
   // hit and run: a dual wielder who lands a hit gets a burst of speed to slip away
   if (dual && landed) applyStatus(f, 'speed', DUAL.dashAfterHit);
 }
@@ -144,16 +216,23 @@ function onHit(t, food, src) {
   applyStatus(t, name, time, value, src ? src.id : -1);
 }
 
+/** Holding a melee food blocks part of a thrown hit that comes from in front (MELEE.guard). */
+export function guard(t, s) {
+  const food = FOODS[activeWeapon(t)?.type];
+  if (!food || food.kind !== 'melee' || food.natural) return 1;
+  return Math.abs(angleDiff(Math.atan2(-s.dy, -s.dx), t.angle)) < MELEE.guardArc ? MELEE.guard : 1;
+}
+
 const canBeHit = (t) => t.alive && !t.air && t.motion?.kind !== 'leap';
 
-/** pierce skips armor (the ants bite through it). */
-export function hurt(world, t, amount, src, cause, pierce = false) {
+/** pierce skips armor (the ants bite through it); melee marks a swing's hit, for its heavier thud. */
+export function hurt(world, t, amount, src, cause, pierce = false, melee = false) {
   if (!t.alive || (src && src !== t && !isFoe(src, t))) return; // no hurting teammates
   if (src && src !== t) [t.lastHitBy, t.lastHitAt] = [src.id, world.time];
   if (t.downed) { // a downed animal has only its bleed-out pool left, and armor doesn't help
     t.downed.hp -= amount;
     t.flash = FIGHTER.flashTime;
-    emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount, by: src ? src.id : -1 });
+    emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount, by: src ? src.id : -1, melee });
     if (t.downed.hp <= 0) knockOut(world, t, src, cause);
     return;
   }
@@ -164,7 +243,7 @@ export function hurt(world, t, amount, src, cause, pierce = false) {
   chargeUlt(t, dmg * ULT.perDamageTaken);
   if (src && src !== t) chargeUlt(src, dmg * ULT.perDamageDealt);
   t.flash = FIGHTER.flashTime;
-  emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount: dmg, by: src ? src.id : -1 });
+  emit(world, 'hit', { id: t.id, x: t.x, y: t.y, amount: dmg, by: src ? src.id : -1, melee });
   if (t.hp <= 0) {
     if (shouldGoDown(world, t)) knockDown(world, t, src, cause);
     else knockOut(world, t, src, cause);
@@ -266,7 +345,7 @@ function flyStraight(world, s, dt) {
   }
   if (target) {
     const owner = fighterById(world, s.owner);
-    hurt(world, target, food.damage * s.power * highGround(world, owner, target), owner, food.name);
+    hurt(world, target, food.damage * s.power * highGround(world, owner, target) * roleMul(target, 'thrownTaken') * guard(target, s), owner, food.name);
     knock(target, s.dx, s.dy, food.push ?? PUSH);
     onHit(target, food, owner);
   }
@@ -307,7 +386,7 @@ function flyBoomerang(world, s, dt) {
   const t = touching(world, s, s.hit);
   if (t) {
     s.hit.push(t.id);
-    hurt(world, t, food.damage * s.power, owner, food.name);
+    hurt(world, t, food.damage * s.power * roleMul(t, 'thrownTaken') * guard(t, s), owner, food.name);
     knock(t, s.dx, s.dy, 200);
   }
   return false;
