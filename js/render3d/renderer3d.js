@@ -5,26 +5,30 @@
 // 'first' (through its eyes). The views all play by exactly the same rules.
 // The 2D canvas stays on top of the 3D picture for names, health bars and damage numbers.
 import { lineOfSight } from '../world/map.js';
-import { DROP, REVIVE } from '../core/config.js';
+import { DROP, REVIVE, FIGHTER } from '../core/config.js';
 import { balloonParts, leafParts, crateParts } from './sky3d.js';
 import { THEMES } from '../world/themes.js';
 import { FOODS } from '../items/foods.js';
 import { QUALITY, freshness } from '../items/quality.js';
-import { activeWeapon, isDualWield } from '../items/inventory.js';
+import { activeWeapon, isDualWield, comboOf } from '../items/inventory.js';
 import { hasStatus } from '../fighters/status.js';
 import { canSee } from '../render/sight.js';
 import { distXY, TAU, angleDiff } from '../shared/math.js';
 import { outlinedText } from '../shared/canvas.js';
-import { drawFood, drawFoodIcon, drawArmorIcon, drawLunchbox, LEVEL_TRIM } from '../render2d/sprites.js';
+import { LEVEL_TRIM } from '../render2d/sprites.js';
 import { createKit } from './kit3d.js';
 import { animalSpec } from './animals3d.js';
 import { createRig, isBlinking, facingFor } from './rig3d.js';
 import { chefSpec, STEAM_FROM } from './chef3d.js';
-import { FOOD_MODELS, SHOT_MODEL, LONG_FOODS } from './foods3d.js';
+import { FOOD_MODELS, ARMOR_MODELS, SHOT_MODEL, LONG_FOODS } from './foods3d.js';
 import { STAGES, propParts, wallParts, coverParts, edgeParts, sceneryParts, cliffParts } from './stage3d.js';
 import { buildingParts, kitchenParts, cardParts } from './buildings3d.js';
 import { heightAt } from '../world/terrain.js';
 import { insideBuilding, roofOver } from '../world/buildings.js';
+import { RING_WARN } from '../world/ring.js';
+import { options } from '../shared/options.js';
+import { pathDistance } from '../world/places.js';
+import { PLACES } from '../core/config.js';
 
 export const CAMERA = { fov: 40, pitch: (50 * Math.PI) / 180, fill: 0.78, aimHeight: 20 };
 // Behind-the-back and eye-level cameras. far: past this, things are faded out by fog and not drawn.
@@ -97,10 +101,6 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     }
     return pictures.get(key);
   }
-  const ICON_PX = 0.3;
-  const lootPic = (item) => item.kind === 'box' ? picture('box', 96, (g, s) => drawLunchbox(g, s / 2, s / 2, s * ICON_PX))
-    : item.kind === 'armor' ? picture(`armor:${item.piece.slot}:${item.piece.level}`, 96, (g, s) => drawArmorIcon(g, item.piece.slot, s / 2, s / 2, s * ICON_PX, item.piece.level))
-      : picture(`icon:${item.weapon.type}`, 96, (g, s) => drawFoodIcon(g, item.weapon.type, s / 2, s / 2, s * ICON_PX));
   const dotPic = () => picture('dot', 64, (g, s) => {
     const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
@@ -143,8 +143,10 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   function foodAt(type) {
     let e = foodModels.get(type);
     if (!e) {
-      if (!FOOD_MODELS[type]) return null;
-      e = { template: kit.buildStatic(FOOD_MODELS[type](), { outlineWidth: 0.07 }), list: [], used: 0 };
+      const [slot, level] = type.startsWith('armor:') ? type.slice(6).split(':') : [];
+      const parts = slot ? ARMOR_MODELS[slot]?.(+level) : FOOD_MODELS[type]?.();
+      if (!parts) return null;
+      e = { template: kit.buildStatic(parts, { outlineWidth: 0.07 }), list: [], used: 0 };
       foodModels.set(type, e);
     }
     if (e.used === e.list.length) {
@@ -264,8 +266,20 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
   };
 
   /** The field's ground, shaped by its hills; slopes are a little darker so hills read clearly. */
+  /** 0 to 1: how much a ground point is dirt path or village plaza (soft at the edges). */
+  function pathiness(world, x, y) {
+    let k = 0;
+    if (world.paths?.length) k = Math.max(k, 1 - (pathDistance(world.paths, x, y) - PLACES.pathWidth * 0.35) / (PLACES.pathWidth * 0.3));
+    for (const p of world.places || []) if (p.kind === 'village') k = Math.max(k, 1 - (distXY(p.x, p.y, x, y) - PLACES.plaza * 0.85) / (PLACES.plaza * 0.3));
+    return Math.max(0, Math.min(1, k));
+  }
+  /** Big soft patches of lighter and darker ground (looks only, the same every time for a map). */
+  const patchy = (x, y, seed) => 1 + 0.045 * Math.sin(x / 410 + seed) * Math.cos(y / 370 - seed * 0.7) + 0.03 * Math.sin((x + y) / 190 + seed * 1.3);
   function groundGeometry(world) {
     const t = world.terrain, size = world.size;
+    // vertex colours multiply the ground picture: paths and plazas are pulled toward the theme's path colour
+    const base = new THREE.Color(THEMES[world.theme].ground), dirt = new THREE.Color((STAGES[world.theme] || STAGES.chocolate).path || '#c9a46a');
+    const tint = [dirt.r / Math.max(0.05, base.r), dirt.g / Math.max(0.05, base.g), dirt.b / Math.max(0.05, base.b)], seed = (world.seed % 97) / 9;
     if (!t) return flat(new THREE.PlaneGeometry(size, size)).translate(size / 2, 0, size / 2).setAttribute('color', new THREE.Float32BufferAttribute(new Array(4 * 3).fill(1), 3));
     const { n, cell, h } = t, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), col = new Float32Array(n * n * 3), index = [];
     for (let j = 0; j < n; j++) {
@@ -274,8 +288,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
         pos.set([x, h[k], z], k * 3);
         uv.set([x / size, 1 - z / size], k * 2);
         const sx = (h[k + (i < n - 1 ? 1 : 0)] - h[k - (i > 0 ? 1 : 0)]) / cell, sz = (h[k + (j < n - 1 ? n : 0)] - h[k - (j > 0 ? n : 0)]) / cell;
-        const shade = 1 - Math.min(0.28, Math.hypot(sx, sz) * 0.35) + Math.min(0.06, h[k] / 2000);
-        col.set([shade, shade, shade], k * 3);
+        const shade = (1 - Math.min(0.28, Math.hypot(sx, sz) * 0.35) + Math.min(0.06, h[k] / 2000)) * patchy(x, z, seed), p = pathiness(world, x, z);
+        col.set([shade * (1 + (tint[0] - 1) * p), shade * (1 + (tint[1] - 1) * p), shade * (1 + (tint[2] - 1) * p)], k * 3);
         if (i < n - 1 && j < n - 1) index.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
       }
     }
@@ -527,15 +541,18 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
           g.rotation.y = Math.PI / 2 - (melee ? f.angle + offset : f.angle);
           kit.setLook(g, f.hidden ? 'ghost' : 'normal');
         }
-        if (melee && isDualWield(f)) { // dual wielding: the twin in the other paw, mirrored across the body
+        const pair = melee && (isDualWield(f) || comboOf(f));
+        if (pair) { // dual wielding or a combo pair: the other food in the other paw, mirrored across the body
+          const other = f.slots[1 - f.active]?.type || food, otherLong = LONG_FOODS.has(other);
           const ux = Math.cos(f.angle), uz = Math.sin(f.angle), vx = tmp.x - f.x, vz = tmp.z - f.y, along = vx * ux + vz * uz;
-          const twin = putFood(food, f.x + 2 * along * ux - vx, tmp.y + 2, f.y + 2 * along * uz - vz, f.r * (long ? 0.42 : 0.3), true);
+          const twin = putFood(other, f.x + 2 * along * ux - vx, tmp.y + 2, f.y + 2 * along * uz - vz, f.r * (otherLong ? 0.42 : 0.3), true);
           if (twin) {
             twin.rotation.y = Math.PI / 2 - (f.angle - offset);
             kit.setLook(twin, f.hidden ? 'ghost' : 'normal');
           }
         }
       }
+      if (!f.downed) drawWorn(view, f);
       if (hasStatus(f, 'burn')) {
         for (let i = 0; i < 3; i++) sprites.add(dotPic(), f.x + (i - 1) * f.r * 0.55, mid + f.r + Math.abs(Math.sin(time * 9 + i * 2)) * 8, f.y, 10 - (i % 2) * 2, { color: i % 2 ? '#ffd23a' : '#ff5a1f', order: 4 });
       }
@@ -545,6 +562,31 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
           sprites.add(dotPic(), f.x + Math.cos(a) * f.r * 0.8, lift + f.r * 2.6, f.y + Math.sin(a) * f.r * 0.8, 9, { color: '#ffd23a', order: 4 });
         }
       }
+    }
+  }
+
+  // ---- worn armor: the melon helmet on the head, the waffle vest on the chest, loafers on the feet ----
+  const WORN = { head: { up: 0.45, size: 0.72 }, body: { ahead: 0.6, size: 0.42 }, feet: { size: 0.9 } };
+  const wornAt = new THREE.Vector3();
+  function drawWorn(view, f) {
+    const a = f.armor, b = view.model.bones, turn = view.model.root.rotation.y, look = f.hidden ? 'ghost' : 'normal';
+    const put = (slot, x, y, z, size) => {
+      const g = putFood(`armor:${slot}:${a[slot].level}`, x, y, z, size, true);
+      if (g) { g.rotation.y = turn; kit.setLook(g, look); }
+    };
+    if (a?.head) {
+      b.head.getWorldPosition(wornAt);
+      put('head', wornAt.x, wornAt.y + f.r * WORN.head.up, wornAt.z, f.r * WORN.head.size);
+    }
+    if (a?.body) {
+      b.body.getWorldPosition(wornAt);
+      put('body', wornAt.x + Math.sin(turn) * f.r * WORN.body.ahead, wornAt.y, wornAt.z + Math.cos(turn) * f.r * WORN.body.ahead, f.r * WORN.body.size);
+    }
+    if (a?.feet) {
+      b.footL.getWorldPosition(wornAt);
+      const lx = wornAt.x, ly = wornAt.y, lz = wornAt.z;
+      b.footR.getWorldPosition(wornAt);
+      put('feet', (lx + wornAt.x) / 2, (ly + wornAt.y) / 2, (lz + wornAt.z) / 2, f.r * WORN.feet.size);
     }
   }
 
@@ -642,11 +684,10 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       putFlat(shadows, item.x, 0.4, item.y, 14, 6);
       const glow = item.kind === 'box' ? null : item.kind === 'armor' ? (item.piece.level > 1 ? LEVEL_TRIM[item.piece.level - 1] : '#ffffff') : QUALITY[item.weapon.tier].color;
       if (glow) sprites.add(dotPic(), item.x, y, item.y - 2, 46, { color: glow, opacity: 0.35 + 0.2 * Math.sin(time * 4 + item.id), order: 1 });
-      if (item.kind === 'armor') sprites.add(lootPic(item), item.x, y, item.y, 11 / ICON_PX, { order: 2 });
-      else { // food and lunchboxes turn slowly as 3D models
-        const g = putFood(item.kind === 'box' ? 'box' : item.weapon.type, item.x, y, item.y, item.kind === 'box' ? 9 : 10);
-        if (g) g.rotation.y = time * 1.4 + item.id;
-      }
+      // food, armor and lunchboxes all turn slowly as 3D models
+      const model = item.kind === 'box' ? 'box' : item.kind === 'armor' ? `armor:${item.piece.slot}:${item.piece.level}` : item.weapon.type;
+      const g = putFood(model, item.x, y, item.y, item.kind === 'box' ? 9 : item.kind === 'armor' ? 11 : 10);
+      if (g) g.rotation.y = time * 1.4 + item.id;
     }
     let nc = 0;
     for (const card of world.cards) { // fallen teammates' lunch cards, turning slowly (your team only)
@@ -745,7 +786,31 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       const side = Math.abs(ox * -dy + oy * dx); // distance from the line behind the animal
       if (side < o.c + 12) best = Math.min(best, Math.max(60, along - Math.sqrt(Math.max(0, (o.c + 12) ** 2 - side ** 2)) - 8));
     }
+    // walls, and roofed buildings you aren't inside: the camera stops in front of them, never inside
+    const inside = roofOver(world, x, y);
+    const boxes = [...world.walls.filter((w) => !w.fake), ...(world.buildings || []).filter((b) => b.roofed && b !== inside)];
+    for (const r of boxes) {
+      const t = rayToBox(x, y, -dx, -dy, r, CAM_PAD);
+      if (t < best) best = Math.max(60, t - 4);
+    }
     return best;
+  }
+  const CAM_PAD = 14; // how far the camera keeps from a wall (px)
+  /** How far along (dx, dy) from (x, y) a ray meets the box grown by pad; Infinity if it misses or starts inside. */
+  function rayToBox(x, y, dx, dy, r, pad) {
+    let near = 0, far = Infinity;
+    for (const [p, d, lo, hi] of [[x, dx, r.x - pad, r.x + r.w + pad], [y, dy, r.y - pad, r.y + r.h + pad]]) {
+      if (Math.abs(d) < 1e-9) {
+        if (p < lo || p > hi) return Infinity;
+        continue;
+      }
+      let a = (lo - p) / d, b = (hi - p) / d;
+      if (a > b) [a, b] = [b, a];
+      near = Math.max(near, a);
+      far = Math.min(far, b);
+      if (near > far) return Infinity;
+    }
+    return near > 0 ? near : Infinity;
   }
 
   function placePovCamera(cam, observer, time, world) {
@@ -919,6 +984,11 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
         c.lineTo(p.x + dx * 15, p.y + dy * 15);
       }
       c.stroke();
+      if (fx.hitKind === 'ko' && options.colorAssist) { // colour-blind shapes: a splat also gets a ring round the X
+        c.beginPath();
+        c.arc(p.x, p.y, 19, 0, TAU);
+        c.stroke();
+      }
     }
     c.strokeStyle = '#2a1a14';
     c.lineWidth = 5;
@@ -932,6 +1002,55 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       c.strokeStyle = '#ffffff';
       c.lineWidth = 2;
     }
+  }
+
+  /**
+   * Around your animal: red arcs pointing at whoever just hurt you, and an arrow to safety with
+   * how far it is when you're outside the ring (white when the next circle is about to close you out).
+   * In third and first person straight up the screen is the way you face; from above, it's north.
+   */
+  function drawGuides(c, world, fx, me, cam) {
+    const pov = isPov(cam), yaw = cam.yaw ?? me.angle, size = Math.min(width, height);
+    const at = pov ? { x: width / 2, y: height / 2 } : project(me.x, gy(me.x, me.y) + me.r, me.y);
+    if (!at) return;
+    const screenAngle = (x, y) => { const a = Math.atan2(y - me.y, x - me.x); return pov ? angleDiff(a, yaw) - Math.PI / 2 : a; };
+    const near = size * 0.2;
+    for (const h of fx.hurtFrom) {
+      const a = screenAngle(h.x, h.y);
+      c.globalAlpha = Math.min(1, h.life * 1.5);
+      c.lineCap = 'round';
+      c.strokeStyle = 'rgba(42,26,20,.6)';
+      c.lineWidth = 12;
+      c.beginPath();
+      c.arc(at.x, at.y, near, a - 0.32, a + 0.32);
+      c.stroke();
+      c.strokeStyle = '#ff3a2a';
+      c.lineWidth = 7;
+      c.stroke();
+      c.lineCap = 'butt';
+    }
+    c.globalAlpha = 1;
+    const { ring } = world, n = ring.next;
+    const outside = distXY(me.x, me.y, ring.x, ring.y) > ring.r;
+    const soon = ring.shrinking || ring.timer <= RING_WARN * 2;
+    const goal = outside ? ring : soon && distXY(me.x, me.y, n.x, n.y) > n.r ? n : null;
+    if (!goal || goal.r <= 0) return;
+    const a = screenAngle(goal.x, goal.y), far = size * 0.3, color = outside ? '#ff5a3a' : '#ffffff';
+    // an arrowhead with a notched back, long enough that its point can't be mistaken
+    const dx = Math.cos(a), dy = Math.sin(a), pt = (along, side) => [at.x + dx * along - dy * side, at.y + dy * along + dx * side];
+    c.beginPath();
+    for (const [x, y] of [pt(far + 34, 0), pt(far - 4, 15), pt(far + 6, 0), pt(far - 4, -15)]) c.lineTo(x, y);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+    c.strokeStyle = '#2a1a14';
+    c.lineWidth = 2.5;
+    c.lineJoin = 'round';
+    c.stroke();
+    c.lineJoin = 'miter';
+    const metres = Math.max(1, Math.round((distXY(me.x, me.y, goal.x, goal.y) - goal.r) / METRES));
+    const lx = Math.max(60, Math.min(width - 60, at.x + dx * (far + 62))), ly = Math.max(layout.compassTop + 56, Math.min(height - 120, at.y + dy * (far + 62)));
+    outlinedText(c, `${outside ? 'Get to safe zone' : 'Safe zone'} ${metres}m`, lx, ly, 14, color, 'center');
   }
 
   function drawOverlay(world, fx, viewerId, observer, cam) {
@@ -967,6 +1086,18 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       if (!p) continue;
       const mate = f.team === world.fighters[viewerId]?.team;
       outlinedText(c, f.name || f.animal.name, p.x, p.y - 8, 13, mate ? '#9fd6ff' : FOE_NAME, 'center'); // teammates blue, rivals red
+      if (mate && options.colorAssist) { // colour-blind shapes: a ▼ over every teammate too
+        c.fillStyle = '#9fd6ff';
+        c.strokeStyle = '#2a1a14';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(p.x - 7, p.y - 32);
+        c.lineTo(p.x + 7, p.y - 32);
+        c.lineTo(p.x, p.y - 23);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      }
       if (f.downed) { // knocked down: a red tag, and a ring that fills while a teammate revives
         outlinedText(c, 'DOWN', p.x, p.y + 14, 13, '#ff5a3a', 'center');
         if (f.downed.revive > 0) {
@@ -980,8 +1111,14 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       }
       c.fillStyle = '#2a1a14';
       c.fillRect(p.x - 20, p.y - 4, 40, 6);
-      c.fillStyle = f.hp / f.maxHp > 0.35 ? '#7be05a' : '#ff5a3a';
+      const low = f.hp / f.maxHp <= 0.35;
+      c.fillStyle = low ? '#ff5a3a' : '#7be05a';
       c.fillRect(p.x - 19, p.y - 3, 38 * Math.max(0, f.hp / f.maxHp), 4);
+      if (options.colorAssist) { // notches every quarter and a ! when low, so how much is left reads without the colour
+        c.fillStyle = '#2a1a14';
+        for (const q of [0.25, 0.5, 0.75]) c.fillRect(p.x - 19 + 38 * q - 0.5, p.y - 3, 1, 4);
+        if (low) outlinedText(c, '!', p.x - 27, p.y + 3, 13, '#ff5a3a', 'center');
+      }
     }
     for (const f of fx.floats) {
       const p = project(f.x, gy(f.x, f.y) + 40 + (1.1 - f.life) * 40, f.y + 40);
@@ -992,14 +1129,95 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
     c.globalAlpha = 1;
     const myTeam = world.fighters[viewerId]?.team ?? -1;
     drawPings(c, world, observer, myTeam);
+    if (observer?.air) { // dropping in: the places' names over the island, to help pick where to land
+      for (const p of world.places || []) {
+        const at = project(p.x, gy(p.x, p.y) + 40, p.y);
+        if (!at || at.x < 0 || at.y < 0 || at.x > width || at.y > height) continue;
+        outlinedText(c, p.name, at.x, at.y, 15, p.kind === 'village' ? '#ffe680' : '#ffffff', 'center');
+      }
+    }
     if (pov && observer.alive) drawCompass(c, world, observer, cam.yaw ?? observer.angle, myTeam);
     if (pov && observer.id === viewerId && observer.alive && !observer.air) drawCrosshair(c, cam, observer, world, fx);
-    if (cam.view === 'first' && observer?.alive) {
-      // your own body is hidden in first person, but you can still see the food in your paw
-      const food = activeWeapon(observer)?.type;
-      const bob = observer.moving ? Math.sin(lastTime * 13) * 4 : 0, swingK = observer.swing > 0 ? observer.swing / 0.25 : 0;
-      if (food) drawFood(overlay, food, width * 0.74 - swingK * 60, height * 0.84 + bob - swingK * 30, Math.min(width, height) * 0.06, -0.5 - swingK);
+    if (observer?.id === viewerId && observer.alive && !observer.air) drawGuides(c, world, fx, observer, cam);
+  }
+
+  // ---- first person: your body is hidden, but the food in your paws is there as 3D models,
+  // held low in front of the camera, bobbing as you walk and swinging when you attack ----
+  const VIEW_MODEL = { right: 10, down: 8.5, ahead: 24, size: 2.6, longSize: 3.4 };
+  const viewEuler = new THREE.Euler(), viewQ = new THREE.Quaternion();
+  function drawViewModel(cam, observer, time) {
+    if (cam.view !== 'first' || !observer?.alive || observer.air) return;
+    const food = activeWeapon(observer)?.type;
+    if (!food) return;
+    const bob = observer.moving ? Math.sin(time * 13) * 0.6 : 0, swingK = observer.swing > 0 ? observer.swing / FIGHTER.swingTime : 0;
+    const pair = FOODS[food].kind === 'melee' && (isDualWield(observer) || comboOf(observer));
+    const hands = [[1, food], ...(pair ? [[-1, observer.slots[1 - observer.active]?.type || food]] : [])];
+    for (const [side, type] of hands) {
+      const k = side === 1 ? swingK : 0, long = LONG_FOODS.has(type);
+      tmp.set(side * VIEW_MODEL.right - k * 6 * side, -VIEW_MODEL.down + bob + k * 3, -VIEW_MODEL.ahead - k * 3).applyQuaternion(camera.quaternion).add(camera.position);
+      const g = putFood(type, tmp.x, tmp.y, tmp.z, long ? VIEW_MODEL.longSize : VIEW_MODEL.size, true);
+      if (!g) continue;
+      // long foods point ahead and a little up, sweeping across as you swing; round ones sit in the paw
+      viewEuler.set(long ? 0.2 - k * 0.9 : 0.3, Math.PI + side * (0.18 - k * 1.3), 0);
+      g.quaternion.copy(camera.quaternion).multiply(viewQ.setFromEuler(viewEuler));
+      kit.setLook(g, observer.hidden ? 'ghost' : 'normal');
     }
+  }
+
+  // ---- smooth drawing: a short jump in where an animal is (a melee lunge, being pushed out of a wall
+  // or off a cliff's edge) is drawn as a quick glide, not a snap. Far jumps (a burrow, a kitchen, a
+  // trick swap from across the field) still snap. The rules never see this: positions are put back
+  // straight after drawing.
+  const SMOOTH = { rate: 22, max: 240, slack: 6 };
+  const drawn = new Map();
+  let drawnWorld = null;
+  function smoothBegin(world, dt) {
+    if (drawnWorld !== world) {
+      drawn.clear();
+      drawnWorld = world;
+    }
+    for (const f of world.fighters) {
+      let s = drawn.get(f.id);
+      if (!s) drawn.set(f.id, (s = { x: f.x, y: f.y, ox: 0, oy: 0 }));
+      const jx = f.x - s.x, jy = f.y - s.y, d = Math.hypot(jx, jy);
+      const can = Math.hypot(f.vx || 0, f.vy || 0) * dt * 1.5 + SMOOTH.slack; // as far as running or dashing goes in a frame
+      if (d > SMOOTH.max || f.air || !f.alive) s.ox = s.oy = 0;
+      else if (d > can) {
+        const k = 1 - can / d;
+        s.ox -= jx * k;
+        s.oy -= jy * k;
+      }
+      const fade = Math.exp(-SMOOTH.rate * dt);
+      s.ox *= fade;
+      s.oy *= fade;
+      [s.x, s.y] = [f.x, f.y];
+      f.x += s.ox;
+      f.y += s.oy;
+    }
+  }
+  function smoothEnd(world) {
+    for (const f of world.fighters) {
+      const s = drawn.get(f.id);
+      if (s) [f.x, f.y] = [s.x, s.y];
+    }
+  }
+
+  function drawFrame(world, fx, cam, viewerId, observer, time, dt) {
+    placeCamera(cam, observer, time, world);
+    sprites.begin();
+    foodsBegin();
+    shadows.count = particles.count = 0;
+    for (const m of Object.values(hazards)) m.count = 0;
+    updateStage(world, observer, time, cam);
+    drawFighters(world, viewerId, observer, time, dt, cam);
+    drawThings(world, fx, observer, time, dt, cam);
+    drawViewModel(cam, observer, time);
+    drawSky(world, time, cam, world.fighters[viewerId]?.team ?? -1, observer);
+    sprites.end();
+    foodsEnd();
+    [shadows, particles, ...Object.values(hazards)].forEach(finish);
+    gl.render(scene, camera);
+    drawOverlay(world, fx, viewerId, observer, cam);
   }
 
   let lastTime = 0;
@@ -1020,20 +1238,8 @@ export function create3dRenderer(THREE, canvas, { lowPower = false, onLost = () 
       if (!stage || stage.world !== world) buildStage(world);
       lastCam = cam;
       cam.toWorld = toWorld;
-      placeCamera(cam, observer, time, world);
-      sprites.begin();
-      foodsBegin();
-      shadows.count = particles.count = 0;
-      for (const m of Object.values(hazards)) m.count = 0;
-      updateStage(world, observer, time, cam);
-      drawFighters(world, viewerId, observer, time, dt, cam);
-      drawThings(world, fx, observer, time, dt, cam);
-      drawSky(world, time, cam, world.fighters[viewerId]?.team ?? -1, observer);
-      sprites.end();
-      foodsEnd();
-      [shadows, particles, ...Object.values(hazards)].forEach(finish);
-      gl.render(scene, camera);
-      drawOverlay(world, fx, viewerId, observer, cam);
+      smoothBegin(world, dt);
+      try { drawFrame(world, fx, cam, viewerId, observer, time, dt); } finally { smoothEnd(world); }
     },
     destroy() {
       if (lastCam?.toWorld === toWorld) delete lastCam.toWorld;
