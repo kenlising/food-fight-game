@@ -1,12 +1,12 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Starts the game and runs the frame loop. It connects the pieces: rules (core/), the 3D
 // view (render3d/), the Food Toss minigame (minigame/), controls (input/), screens (ui/) and sound (audio/).
-import { TICK, DIFFICULTY, DEFAULT_DIFFICULTY, MODES, DEFAULT_MODE } from './core/config.js';
+import { TICK, DIFFICULTY, DEFAULT_DIFFICULTY, MODES, DEFAULT_MODE, FEEL } from './core/config.js';
 import { createWorld } from './core/world.js';
 import { stepWorld } from './core/step.js';
 import { drainEvents } from './core/events.js';
 import { randomSeed } from './shared/random.js';
-import { byId } from './shared/dom.js';
+import { byId, el } from './shared/dom.js';
 import { load, save } from './shared/storage.js';
 import { ANIMALS } from './fighters/animals.js';
 import { THEMES, THEME_IDS } from './world/themes.js';
@@ -21,6 +21,12 @@ import { aimAlong, aimNear, ASSIST } from './input/assist.js';
 import { createHud } from './ui/hud.js';
 import { buildRoster, buildChoice, buildSelect, wireTabs, buildPantry, buildBoxes, buildRoles, buildArmorGuide, buildEncyclopedia, RANDOM, ROLE_TABS, animalsIn } from './ui/menu.js';
 import { resultText, plural } from './ui/text.js';
+import { createSettings, showKeyLabels, applyTouchLayout } from './ui/settings.js';
+import { createCoach } from './ui/coach.js';
+import { createStats, trackStats, summaryStats, timeline, matchTip } from './ui/summary.js';
+import { createLobby } from './ui/lobby.js';
+import { ROLES } from './fighters/roles.js';
+import { SKILLS } from './fighters/skills.js';
 import { angleDiff } from './shared/math.js';
 
 const RESULT_DELAY = { win: 1.2, lose: 1.8 };
@@ -58,7 +64,7 @@ let wins = savedNumber('wins'), tossBest = savedNumber('tossBest');
 // ---- the pieces ----
 const app = {
   mode: 'menu', activity: 'battle', resumeTo: 'play', world: null, toss: null, viewerId: -1, fx: createFx(lowPower), cam: createCamera(),
-  acc: 0, last: performance.now(), time: 0, endTimer: 0, demoTimer: 0, ratio: 1,
+  acc: 0, last: performance.now(), time: 0, endTimer: 0, demoTimer: 0, ratio: 1, stats: null, next: null,
 };
 const canvas = byId('view');
 let renderer = null, preview = null; // the 3D battle view and menu previews, once downloaded
@@ -72,7 +78,15 @@ const controls = createControls({
 });
 document.body.classList.toggle('touch', lowPower);
 const hud = createHud(controls);
-const screens = { menu: byId('menu'), over: byId('over'), pause: byId('pause') };
+const settingsUi = createSettings({ onTest: () => audio.play('pickup') });
+const coach = createCoach(controls);
+applyTouchLayout();
+showKeyLabels();
+const screens = { hero: byId('hero'), menu: byId('menu'), lobby: byId('lobby'), over: byId('over'), pause: byId('pause') };
+const lobby = createLobby();
+/** Screens where the background match plays behind (seen from above, nobody to follow). */
+const DEMO_MODES = ['hero', 'menu', 'lobby'];
+const inDemo = () => DEMO_MODES.includes(app.mode);
 
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -102,7 +116,7 @@ async function start3d() {
     renderer = parts.makeRenderer(canvas, {
       lowPower,
       onLost: () => {
-        if (app.activity === 'battle' && app.mode !== 'menu') toMenu();
+        if (app.activity === 'battle' && !inDemo()) toMenu();
         without3d('3D stopped working on this device. Reload the page to try again, or play Food Toss.');
       },
     });
@@ -120,7 +134,7 @@ function setMode(mode) {
   app.mode = mode;
   if (mode !== 'play') controls.releaseMouse();
   for (const [name, node] of Object.entries(screens)) node.hidden = name !== (mode === 'paused' ? 'pause' : mode);
-  hud.show(app.activity === 'battle' && mode !== 'menu' && app.viewerId >= 0);
+  hud.show(app.activity === 'battle' && !DEMO_MODES.includes(mode) && app.viewerId >= 0);
   document.body.classList.toggle('playing', mode === 'play' || mode === 'toss');
 }
 
@@ -140,6 +154,8 @@ function startDemo() {
   app.viewerId = -1;
   app.fx = createFx(lowPower);
   app.demoTimer = 0;
+  app.stats = null;
+  coach.stop();
 }
 
 /** The animal to play: the one picked, or a surprise from the chosen role tab. */
@@ -153,17 +169,31 @@ function saveSettings() {
   for (const key of Object.keys(settings)) save(key, settings[key]);
 }
 
-function startMatch() {
+/** Play: the match is made now, and the lobby shows your squad while the background match plays on. */
+function openLobby() {
   if (!renderer) return;
   audio.unlock();
   saveSettings();
   const animal = pickAnimal();
+  if (app.activity !== 'battle' || !inDemo()) startDemo(); // coming from a finished match or Food Toss
   app.activity = 'battle';
-  app.world = createWorld({ seed: randomSeed(), theme: settings.theme, difficulty: settings.difficulty, mode: settings.mode, humans: [{ animal }], drop: true });
+  const world = createWorld({ seed: randomSeed(), theme: settings.theme, difficulty: settings.difficulty, mode: settings.mode, humans: [{ animal }], drop: true });
+  app.next = { world, animal, time: 0, length: lobby.open(world, 0) };
+  setMode('lobby');
+}
+
+/** Off the lobby and into the balloon. */
+function startMatch() {
+  if (!app.next) return;
+  const { world, animal } = app.next;
+  app.next = null;
+  app.world = world;
   app.viewerId = 0;
   useView(settings.view, app.world.fighters[0].angle);
   app.fx = createFx(lowPower);
   app.endTimer = 0;
+  app.stats = createStats();
+  coach.start(app.world);
   if (settings.animal === RANDOM) {
     const me = app.world.fighters[0];
     app.fx.floats.push({ x: me.x, y: me.y - 50, text: `You're the ${ANIMALS[animal].name}!`, color: '#ffd23a', life: 2.5 });
@@ -183,9 +213,51 @@ function startToss() {
 
 function toMenu() {
   app.activity = 'battle';
+  app.next = null;
   startDemo();
   showRecord();
+  showHero();
+  setMode('hero');
+}
+
+/** The full menu (animal, mode, map...), on one of its tabs. */
+function openMenu(tab = 'viewPlay') {
   setMode('menu');
+  document.querySelector(`.menu-tabs .tab[data-view="${tab}"]`)?.click();
+}
+
+/** The hero screen's chips (what you'll play, click to change) and its note. */
+function showHero() {
+  const chips = [
+    ['Animal', settings.animal === RANDOM ? (settings.roleFilter === 'all' ? 'Random' : `Random ${ROLES[settings.roleFilter].name}`) : ANIMALS[settings.animal].name],
+    ['Mode', MODES[settings.mode].label],
+    ['Map', settings.theme === 'random' ? 'Random' : THEMES[settings.theme].name],
+    ['CPUs', DIFFICULTY[settings.difficulty].label],
+    ['Camera', VIEW_CHOICES.find((v) => v.id === settings.view).label],
+  ];
+  byId('heroChips').replaceChildren(...chips.map(([k, v]) => el('button', { type: 'button', class: 'chip', onclick: () => openMenu() }, [el('small', { text: k }), el('b', { text: v })])));
+  byId('heroNote').textContent = byId('record').textContent;
+}
+
+/** The hero screen's animal: the one picked (or flipping through the role, for Random), turning in 3D. */
+function drawHero() {
+  const pool = animalsIn(settings.roleFilter);
+  const a = ANIMALS[settings.animal === RANDOM ? pool[Math.floor(app.time / PREVIEW_CYCLE.animal) % pool.length] : settings.animal];
+  if (byId('heroName').textContent !== a.name) {
+    byId('heroName').textContent = a.name;
+    byId('heroRole').replaceChildren(el('span', { class: `role role-${a.role}`, text: ROLES[a.role].name }));
+    byId('heroSkill').textContent = `Skill: ${SKILLS[a.skill].name}`;
+  }
+  preview?.drawAnimal(byId('heroPreview'), a, app.time);
+}
+
+/** The lobby: everyone getting ready, each animal turning in 3D, then the drop. */
+function updateLobby(dt) {
+  const n = app.next;
+  if (!n) return;
+  n.time += dt;
+  if (lobby.update(n.time)) return startMatch();
+  if (preview) for (const p of lobby.pictures) preview.drawAnimal(p.canvas, p.animal, app.time + p.animal.speed);
 }
 
 function togglePause() {
@@ -195,16 +267,23 @@ function togglePause() {
   } else if (app.mode === 'paused') setMode(app.resumeTo);
 }
 
-function showResult(title, body) {
+/** The end screen. summary (battles only): { stats: [[label, value]], moments: [[time, text]], tip }. */
+function showResult(title, body, summary = null) {
   byId('overTitle').textContent = title;
   byId('overText').textContent = body;
+  byId('overStats').replaceChildren(...(summary?.stats || []).map(([k, v]) => el('div', {}, [el('dt', { text: k }), el('dd', { text: v })])));
+  byId('overTimeline').replaceChildren(...(summary?.moments || []).map(([t, text]) => el('li', {}, [el('b', { text: t }), text])));
+  byId('overTip').textContent = summary?.tip || '';
+  screens.over.firstElementChild.classList.toggle('over-wide', Boolean(summary));
   setMode('over');
 }
 
 function finish() {
-  const { title, body } = resultText(app.world, app.viewerId);
-  if (app.world.fighters[app.viewerId].place === 1) save('wins', ++wins);
-  showResult(title, body);
+  const { title, body } = resultText(app.world, app.viewerId), me = app.world.fighters[app.viewerId];
+  if (me.place === 1) save('wins', ++wins);
+  coach.stop();
+  const s = app.stats;
+  showResult(title, body, s && { stats: summaryStats(s, app.world, me), moments: timeline(s), tip: matchTip(s, me) });
 }
 
 function finishToss() {
@@ -215,7 +294,7 @@ function finishToss() {
 
 function checkEnd(dt) {
   const { world } = app;
-  if (app.mode === 'menu') {
+  if (inDemo()) {
     if (world.over && (app.demoTimer += dt) > DEMO_RESTART) startDemo();
     return;
   }
@@ -252,7 +331,7 @@ function drawTossFrame() {
 // ---- the battle: rules advance in fixed steps, drawing happens once per frame ----
 function updateBattle(dt) {
   const { world } = app;
-  app.acc += dt;
+  app.acc += app.fx.pause > 0 ? dt * FEEL.pauseSpeed : dt; // a big hit lands: time slows for a blink
   let steps = 0;
   while (app.acc >= TICK && steps < MAX_STEPS) {
     const me = world.fighters[app.viewerId];
@@ -280,7 +359,12 @@ function updateBattle(dt) {
     steps++;
   }
   if (steps === MAX_STEPS) app.acc = 0;
-  handleEvents(app.fx, world, drainEvents(world), { viewerId: app.viewerId, cam: app.cam, audio });
+  const events = drainEvents(world);
+  handleEvents(app.fx, world, events, { viewerId: app.viewerId, cam: app.cam, audio });
+  if (app.mode === 'play' && app.stats) {
+    trackStats(app.stats, world, events, app.viewerId);
+    coach.update(world, world.fighters[app.viewerId], events, app.cam.view !== 'top');
+  }
   updateFx(app.fx, dt);
   checkEnd(dt);
 }
@@ -316,6 +400,8 @@ function frame(now) {
   if (app.activity === 'toss') drawTossFrame();
   else drawBattle(dt);
   if (app.mode === 'menu') drawPreviews();
+  if (app.mode === 'hero') drawHero();
+  if (app.mode === 'lobby') updateLobby(dt);
   requestAnimationFrame(frame);
 }
 
@@ -332,7 +418,7 @@ function updateMuteLabel(muted) {
 buildRoster(byId('roleTabs'), byId('roster'), byId('skillInfo'), { selected: settings.animal, filter: settings.roleFilter }, {
   onPick: (pick) => (settings.animal = pick),
   onFilter: (id) => (settings.roleFilter = id),
-  onStart: startMatch,
+  onStart: openLobby,
 });
 const describeMap = (id) => {
   const t = THEMES[id];
@@ -361,13 +447,24 @@ buildPantry(byId('pantry'));
 buildArmorGuide(byId('armorGuide'));
 buildBoxes(byId('boxes'));
 // the menu's tabs (Play, How to play, Guides) and the guide picker, so the menu stays one screen long
-wireTabs([...document.querySelectorAll('.menu-tabs .tab')]);
+wireTabs([...document.querySelectorAll('.menu-tabs .tab[data-view]')]);
+byId('settingsBtn').addEventListener('click', () => settingsUi.open(() => byId('settingsBtn').focus()));
+byId('pauseSettingsBtn').addEventListener('click', () => settingsUi.open(() => byId('resumeBtn').focus()));
 const GUIDES = [['encyclopedia', 'Animals'], ['roles', 'Roles'], ['pantry', 'Food'], ['armorGuide', 'Armor & chef'], ['boxes', 'Lunchboxes']];
 buildChoice(byId('guideTabs'), GUIDES.map(([id, label]) => ({ id, label })), 'encyclopedia', (id) => GUIDES.forEach(([g]) => (byId(g).hidden = g !== id)));
 
-byId('playBtn').addEventListener('click', startMatch);
+byId('playBtn').addEventListener('click', openLobby);
+byId('heroPlay').addEventListener('click', openLobby);
+byId('heroCustomize').addEventListener('click', () => openMenu('viewPlay'));
+byId('heroHow').addEventListener('click', () => openMenu('viewHow'));
+byId('heroGuides').addEventListener('click', () => openMenu('viewGuides'));
+byId('heroToss').addEventListener('click', startToss);
+byId('heroSettings').addEventListener('click', () => settingsUi.open(() => byId('heroSettings').focus()));
+byId('menuBack').addEventListener('click', () => { saveSettings(); showHero(); setMode('hero'); });
+byId('lobbyGo').addEventListener('click', startMatch);
+byId('lobbyBack').addEventListener('click', () => { app.next = null; showHero(); setMode('hero'); });
 byId('tossBtn').addEventListener('click', startToss);
-byId('againBtn').addEventListener('click', () => (app.activity === 'toss' ? startToss() : startMatch()));
+byId('againBtn').addEventListener('click', () => (app.activity === 'toss' ? startToss() : openLobby()));
 byId('menuBtn').addEventListener('click', toMenu);
 byId('resumeBtn').addEventListener('click', togglePause);
 byId('quitBtn').addEventListener('click', toMenu);
