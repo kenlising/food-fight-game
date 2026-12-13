@@ -4,23 +4,23 @@
 export const ROLES = {
   assault: {
     name: 'Assault', color: '#d8322a', prefers: 'ranged',
-    desc: 'Ranged food hits 15% harder and reloads 10% faster.',
-    rangedDamage: 1.15, rangedCooldown: 0.9,
+    desc: 'Ranged food hits 35% harder and reloads 14% faster.',
+    rangedDamage: 1.35, rangedCooldown: 0.86,
   },
   tank: {
     name: 'Tank', color: '#7a4fb0', prefers: 'melee',
-    desc: 'Melee hits 10% harder. Takes 25% less knockback and half as long dizzy.',
-    meleeDamage: 1.1, knockbackTaken: 0.75, stunTaken: 0.5,
+    desc: 'Melee hits 5% harder. Takes 20% less knockback and half as long dizzy.',
+    meleeDamage: 1.05, knockbackTaken: 0.8, stunTaken: 0.5,
   },
   scout: {
     name: 'Scout', color: '#1f86c4', prefers: null,
-    desc: 'Moves 10% faster, dash recharges 35% faster, spots hidden animals from twice as far, and sees nearby rivals on the minimap.',
-    moveSpeed: 1.1, dashCooldown: 0.65, hiddenSight: 2, radar: 900,
+    desc: 'Moves 12% faster, dash recharges 35% faster, melee hits from behind do 30% more, takes 20% less damage from thrown food, spots hidden animals from twice as far, and sees nearby rivals on the minimap.',
+    moveSpeed: 1.12, dashCooldown: 0.65, backstab: 1.3, thrownTaken: 0.8, hiddenSight: 2, radar: 900,
   },
   support: {
     name: 'Support', color: '#3f9a4a', prefers: 'support',
-    desc: 'Support food effects last 50% longer and each support item gets 50% more uses. Eating heals 30% more.',
-    supportTime: 1.5, supportWear: 1 / 1.5, eatHeal: 1.3,
+    desc: 'Support food effects last 30% longer and each support item gets 30% more uses. Eating heals 10% more.',
+    supportTime: 1.3, supportWear: 1 / 1.3, eatHeal: 1.1,
   },
 };
 export const ROLE_IDS = Object.keys(ROLES);
