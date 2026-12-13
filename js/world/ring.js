@@ -6,7 +6,7 @@ import { MAP_SIZE, RING, FIGHTER } from '../core/config.js';
 import { clamp, lerp, distXY } from '../shared/math.js';
 
 const LAST_PHASE = RING.radii.length - 1;
-const RING_WARN = 10; // seconds of red warning before the ants march
+export const RING_WARN = 10; // seconds of red warning before the ants march
 
 /**
  * size: the field's width. On a bigger field every circle is bigger and the ants march for longer.
