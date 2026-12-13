@@ -32,8 +32,8 @@
     <div class="hud-team">
       <ul class="squad" id="squad" aria-label="Your team"></ul>
       <div class="squad-ctl" id="squadCtl" hidden>
-        <button class="act small" id="bLead" type="button">Pass lead<kbd>L</kbd></button>
-        <button class="act small" id="bSolo" type="button">Go solo<kbd>B</kbd></button>
+        <button class="act small" id="bLead" type="button">Pass lead<kbd data-key="lead">L</kbd></button>
+        <button class="act small" id="bSolo" type="button">Go solo<kbd data-key="split">B</kbd></button>
       </div>
       <p class="info"><b id="hudAlive"></b> · <span id="hudKills"></span> · <span id="hudRing"></span></p>
     </div>
@@ -46,30 +46,79 @@
   <div class="hud-bc">
     <button class="slot" id="slot0" type="button"></button>
     <button class="slot" id="slot1" type="button"></button>
-    <button class="act small" id="bDrop" type="button">Drop<kbd>G</kbd></button>
+    <button class="act small" id="bDrop" type="button">Drop<kbd data-key="drop">G</kbd></button>
   </div>
   <div class="hud-br">
-    <button class="act grab" id="bGrab" type="button" hidden><span id="bGrabText"></span><kbd>E</kbd></button>
-    <button class="act eat" id="bEat" type="button"><span id="bEatText">Eat</span><kbd>F</kbd></button>
-    <button class="act dash" id="bDash" type="button">Dash<kbd>Space</kbd></button>
-    <button class="act ult" id="bUlt" type="button"><span id="bUltName">Ultimate</span><kbd>X</kbd></button>
-    <button class="act skill" id="bSkill" type="button"><span id="bSkillName">Skill</span><kbd>Q</kbd></button>
+    <button class="act grab" id="bGrab" type="button" hidden><span id="bGrabText"></span><kbd data-key="grab">E</kbd></button>
+    <button class="act eat" id="bEat" type="button"><span id="bEatText">Eat</span><kbd data-key="eat">F</kbd></button>
+    <button class="act dash" id="bDash" type="button">Dash<kbd data-key="dash">Space</kbd></button>
+    <button class="act ult" id="bUlt" type="button"><span id="bUltName">Ultimate</span><kbd data-key="ult">X</kbd></button>
+    <button class="act skill" id="bSkill" type="button"><span id="bSkillName">Skill</span><kbd data-key="skill">Q</kbd></button>
     <button class="act fire" id="bFire" type="button">Throw</button>
-    <button class="act ping" id="bPing" type="button">Ping<kbd>Z</kbd></button>
+    <button class="act ping" id="bPing" type="button">Ping<kbd data-key="ping">Z</kbd></button>
   </div>
+  <div class="coach" id="coach" hidden><p id="coachText"></p><button class="act small" id="coachSkip" type="button">Hide tips</button></div>
+  <div class="place-banner" id="placeBanner" aria-live="polite"><b id="placeName"></b><span id="placeKind"></span></div>
   <p class="look-hint" id="lookHint">Click the game to look around with the mouse</p>
   <p class="prompt" id="prompt"></p>
   <p class="warn" id="warn"></p>
   <p class="rotate">Turn your phone sideways for a wider view</p>
 </div>
 
-<section class="screen" id="menu">
+<section class="screen hero" id="hero" hidden>
+  <div class="hero-wrap">
+    <div class="hero-copy">
+      <p class="hero-kicker">An animal battle royale from the Philippines</p>
+      <h1 class="hero-title">Food Fight!</h1>
+      <p class="hero-tag">Jump from the Fiesta Balloon, grab the best food, and be the last animal standing.</p>
+      <div class="hero-chips" id="heroChips" role="group" aria-label="Match settings"></div>
+      <div class="hero-actions">
+        <button class="btn big" id="heroPlay" type="button">Play</button>
+        <button class="btn alt" id="heroCustomize" type="button">Change animal &amp; mode</button>
+      </div>
+      <nav class="hero-links" aria-label="More">
+        <button class="link-btn" id="heroHow" type="button">How to play</button>
+        <button class="link-btn" id="heroGuides" type="button">Guides</button>
+        <button class="link-btn" id="heroToss" type="button">Food Toss</button>
+        <button class="link-btn" id="heroSettings" type="button">Settings</button>
+      </nav>
+      <p class="hero-note" id="heroNote"></p>
+    </div>
+    <figure class="hero-art">
+      <canvas class="hero-pic" id="heroPreview" width="480" height="480" aria-label="Your animal in 3D"></canvas>
+      <figcaption class="hero-card"><b id="heroName"></b> <span id="heroRole"></span><span class="hero-skill" id="heroSkill"></span></figcaption>
+    </figure>
+  </div>
+  <p class="credit" id="heroCredit">© 2026 kenlising. All rights reserved.</p>
+</section>
+
+<section class="screen lobby" id="lobby" hidden>
+  <div class="lobby-wrap">
+    <header class="lobby-head">
+      <p class="lobby-mode" id="lobbyMode"></p>
+      <h2 id="lobbyMap"></h2>
+      <p class="lobby-place" id="lobbyPlace"></p>
+    </header>
+    <ul class="lobby-team" id="lobbyTeam" aria-label="Your squad"></ul>
+    <p class="lobby-rivals" id="lobbyRivals"></p>
+    <div class="lobby-foot">
+      <p class="lobby-count" id="lobbyCount" aria-live="polite"></p>
+      <div class="go">
+        <button class="btn" id="lobbyGo" type="button">Drop now</button>
+        <button class="btn alt" id="lobbyBack" type="button">Leave</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="menu" hidden>
   <div class="panel menu">
-    <header class="title"><h1>Food Fight</h1><p>Philippine animals battle it out with food. Last one standing wins!</p></header>
+    <header class="title"><button class="back-btn" id="menuBack" type="button" aria-label="Back">← Back</button><h1>Food Fight</h1><p>Philippine animals battle it out with food. Last one standing wins!</p></header>
     <nav class="menu-tabs" role="tablist" aria-label="Menu">
       <button class="tab" type="button" role="tab" data-view="viewPlay" aria-selected="true">Play</button>
       <button class="tab" type="button" role="tab" data-view="viewHow" aria-selected="false">How to play</button>
       <button class="tab" type="button" role="tab" data-view="viewGuides" aria-selected="false">Guides</button>
+      <button class="tab gear" type="button" id="settingsBtn">Settings</button>
     </nav>
     <div class="view" id="viewPlay" role="tabpanel">
       <div class="menu-grid">
@@ -111,6 +160,8 @@
       <section class="how"><h3>Fighting</h3>
         <p><b>Melee</b> food fights back against throwers: a swing <b>lunges</b> at a rival just out of reach, knocks thrown food back at whoever threw it, and you move a little quicker while holding it. Aim help nudges your throws toward the rival nearest your aim and leads them when they run.</p>
         <p>Carry <b>two of the same melee food</b> to <b>dual wield</b> (the chip says <b>Dual wield</b>): quicker swings that hit a bit harder, a longer lunge, quicker feet, a burst of speed after every hit to get away, and a <b>backstab</b> for extra damage when you hit a rival from behind or swing out of hiding. Hit and run!</p>
+        <p>Carry <b>two different melee foods</b> for a <b>combo</b>: your swings take turns between them, and after two hits in a row (the chip fills its dots) your next swing is the pair's own <b>finisher</b>, like the Bakery slam (baguette + candy cane) or the Noodle lasso (baguette + spaghetti). Every pair has its own; see Guides.</p>
+        <p>Holding a melee food also <b>guards</b> you: thrown food that hits you from the front does less damage, so charge straight at throwers. Scouts backstab with any melee food.</p>
       </section>
       <section class="how"><h3>Teams</h3>
         <p>In team modes you get <b>knocked down</b> instead of out while a teammate is standing: crawl to them and they can revive you (stand close and press <kbd>E</kbd>). Wait too long and you bleed out. A team is out when nobody on it is left standing.</p>
@@ -119,6 +170,7 @@
         <p>Your squad follows its <b>leader</b> (★): you, to start with. In the balloon, ping (<kbd>Z</kbd>, or tap the minimap) to pick where the squad lands; it jumps when the leader does. <kbd>L</kbd> hands the lead to the next teammate, and <kbd>B</kbd> lets you <b>go solo</b> (or rejoin). The buttons are under your squad list.</p>
       </section>
       <section class="how"><h3>Controls</h3>
+        <p>These are the starting keys: change them, the sound volume, look sensitivity, screen shake and the touch layout (left-handed, bigger buttons) in <b>Settings</b>.</p>
         <ul class="keys">
           <li><kbd>W A S D</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> attack</li>
           <li>Third and first person: click the game, then the <kbd>Mouse</kbd> turns you · <kbd>W S</kbd> forward and back · <kbd>A D</kbd> step sideways · <kbd>←</kbd> <kbd>→</kbd> turn. Throws lock onto a rival near the middle of your view.</li>
@@ -153,6 +205,9 @@
   <div class="panel small">
     <h2 id="overTitle"></h2>
     <p id="overText"></p>
+    <dl class="summary" id="overStats"></dl>
+    <ol class="timeline" id="overTimeline"></ol>
+    <p class="map-info tip" id="overTip"></p>
     <div class="go">
       <button class="btn" id="againBtn" type="button">Play again</button>
       <button class="btn alt" id="menuBtn" type="button">Menu</button>
@@ -167,8 +222,16 @@
     <div class="go">
       <button class="btn" id="resumeBtn" type="button">Resume</button>
       <button class="btn alt" id="muteBtn" type="button">Sound: on</button>
+      <button class="btn alt" id="pauseSettingsBtn" type="button">Settings</button>
       <button class="btn alt" id="quitBtn" type="button">Quit to menu</button>
     </div>
+  </div>
+</section>
+<section class="screen" id="options" hidden>
+  <div class="panel prefs" role="dialog" aria-modal="true" aria-labelledby="optionsTitle">
+    <h2 id="optionsTitle">Settings</h2>
+    <div id="optionsBody"></div>
+    <div class="go"><button class="btn" id="optionsDone" type="button">Done</button></div>
   </div>
 </section>
 </body>
