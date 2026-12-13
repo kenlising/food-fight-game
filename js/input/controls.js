@@ -7,11 +7,13 @@
 // click on the game the mouse turns you. Touch: the left thumb moves, dragging on the right
 // half looks around, and the Throw button attacks. "Up" means "forward", so the keys are turned
 // into a direction on the field using the way you look; the game rules don't change.
+// The keys can be changed in Settings, and left-handed touch swaps the two halves.
 // The on-screen buttons call press() for everything else.
 import { blankIntent } from '../core/intent.js';
 import { FIGHTER } from '../core/config.js';
 import { screenToWorld } from '../render/camera.js';
 import { clamp, distXY } from '../shared/math.js';
+import { options, actionFor } from '../shared/options.js';
 
 export const LOOK = {
   mouse: 0.0024, // radians turned per pixel of mouse movement
@@ -21,7 +23,16 @@ export const LOOK = {
   pitch: [-0.35, 0.3], // how far you can look down and up
 };
 const TURN_KEYS = { ArrowLeft: -1, ArrowRight: 1 };
-const POV_MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+// The arrow keys always move (and in third and first person, left and right turn instead);
+// everything else is on the keys picked in Settings (shared/options.js).
+const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+const MOVES = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const PRESSES = ['dash', 'skill', 'ult', 'grab', 'drop', 'eat', 'cycle', 'ping', 'lead', 'split'];
+/** Which way a key moves you, or null. */
+function moveFor(code, pov) {
+  if (pov && TURN_KEYS[code]) return null;
+  return ARROWS[code] || MOVES[actionFor(code)] || null;
+}
 
 /** Turns (strafe right, screen down) into a field direction for someone looking along yaw. */
 export function steer(sx, sy, yaw) {
@@ -29,13 +40,8 @@ export function steer(sx, sy, yaw) {
   return [fwd * c - sx * s, fwd * s + sx * c];
 }
 
-const MOVE_KEYS = {
-  KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
-};
-const ACTION_KEYS = { Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash', KeyQ: 'skill', KeyX: 'ult', KeyE: 'grab', KeyG: 'drop', KeyF: 'eat', KeyR: 'cycle', KeyZ: 'ping', KeyL: 'lead', KeyB: 'split' };
 const PING_AHEAD = 420; // where a ping goes when it isn't aimed with the mouse
-const SLOT_KEYS = { Digit1: 0, Digit2: 1 };
+const SLOT_ACTIONS = { slot1: 0, slot2: 1 };
 export const STICK = { radius: 56, deadzone: 10, aimDeadzone: 16 };
 
 export function createControls({ surface, isPlaying, onPause, onMute, onTouchMode }) {
@@ -65,11 +71,12 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' || e.code === 'KeyP') return onPause();
     if (!isPlaying()) return;
-    if (e.code in MOVE_KEYS || e.code in ACTION_KEYS) e.preventDefault();
+    const action = actionFor(e.code);
+    if (action || ARROWS[e.code]) e.preventDefault();
     keys.add(e.code);
     if (e.repeat) return;
-    if (e.code in ACTION_KEYS) pressed[ACTION_KEYS[e.code]] = true;
-    if (e.code in SLOT_KEYS) slot = SLOT_KEYS[e.code];
+    if (PRESSES.includes(action)) pressed[action] = true;
+    if (action in SLOT_ACTIONS) slot = SLOT_ACTIONS[action];
     if (e.code === 'KeyM') onMute();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -79,8 +86,9 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
     Object.assign(mouse, local(e));
     if (!e.sourceCapabilities?.firesTouchEvents) setTouch(false); // phones send a pretend mouse move after a tap
     if (pov() && locked()) {
-      look.yaw += e.movementX * LOOK.mouse;
-      look.pitch = clamp(look.pitch - e.movementY * LOOK.mouse, ...LOOK.pitch);
+      const k = LOOK.mouse * options.sensitivity;
+      look.yaw += e.movementX * k;
+      look.pitch = clamp(look.pitch - e.movementY * k, ...LOOK.pitch);
     }
   });
   surface.addEventListener('mousedown', (e) => {
@@ -112,10 +120,10 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
   surface.addEventListener('touchstart', (e) => {
     e.preventDefault();
     setTouch(true);
-    const half = surface.clientWidth / 2;
+    const half = surface.clientWidth / 2, lefty = options.hand === 'left'; // left-handed: move on the right, aim on the left
     for (const t of e.changedTouches) {
       const p = local(t), stick = { id: t.identifier, sx: p.x, sy: p.y, x: p.x, y: p.y };
-      if (p.x < half && !sticks.move) sticks.move = stick;
+      if ((p.x < half) !== lefty && !sticks.move) sticks.move = stick;
       else if (!sticks.aim) sticks.aim = stick;
     }
   }, { passive: false });
@@ -126,8 +134,9 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
       if (pov() && aim?.id === t.identifier) {
         // dragging on the right looks around, from wherever the finger last was
         const p = local(t);
-        look.yaw += (p.x - aim.x) * LOOK.touch;
-        look.pitch = clamp(look.pitch - (p.y - aim.y) * LOOK.touch * 0.6, ...LOOK.pitch);
+        const k = LOOK.touch * options.sensitivity;
+        look.yaw += (p.x - aim.x) * k;
+        look.pitch = clamp(look.pitch - (p.y - aim.y) * k * 0.6, ...LOOK.pitch);
         Object.assign(aim, p);
         continue;
       }
@@ -148,7 +157,7 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
     let turn = 0;
     for (const code of keys) turn += TURN_KEYS[code] || 0;
     look.held = turn ? look.held + dt : 0;
-    look.yaw += turn * (LOOK.turn[0] + (LOOK.turn[1] - LOOK.turn[0]) * Math.min(1, look.held / LOOK.turnRamp)) * dt;
+    look.yaw += turn * (LOOK.turn[0] + (LOOK.turn[1] - LOOK.turn[0]) * Math.min(1, look.held / LOOK.turnRamp)) * options.sensitivity * dt;
     [it.mx, it.my] = steer(it.mx, it.my, look.yaw);
     it.angle = look.yaw;
     it.fire = fireHeld || (mouse.down && locked());
@@ -158,7 +167,7 @@ export function createControls({ surface, isPlaying, onPause, onMute, onTouchMod
   function read(cam, me, dt = 1 / 60) {
     const it = blankIntent(me.angle, me.aimDist);
     for (const code of keys) {
-      const d = (pov() ? POV_MOVE : MOVE_KEYS)[code];
+      const d = moveFor(code, pov());
       if (d) [it.mx, it.my] = [it.mx + d[0], it.my + d[1]];
     }
     it.mx = clamp(it.mx, -1, 1);
