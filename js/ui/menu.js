@@ -9,6 +9,8 @@ import { ENCYCLOPEDIA } from '../fighters/encyclopedia.js';
 import { ROLES, ROLE_IDS } from '../fighters/roles.js';
 import { STATUSES } from '../fighters/status.js';
 import { FOODS, FOOD_ROLES } from '../items/foods.js';
+import { COMBOS } from '../items/combos.js';
+import { COMBO } from '../core/config.js';
 import { QUALITY, TIERS } from '../items/quality.js';
 import { BOXES } from '../items/powerups.js';
 import { ARMOR, ARMOR_SLOTS, MAX_LEVEL } from '../items/armor.js';
@@ -154,7 +156,16 @@ export function buildPantry(container) {
     el('ul', { class: 'foods' }, Object.entries(FOODS).filter(([, f]) => !f.natural && f.role === role).map(card)),
   ]);
   const tiers = TIERS.map((t) => el('li', { class: `tier tier-${t}`, text: `${QUALITY[t].label}: ${Math.round(QUALITY[t].power * 100)}% power, ${Math.round(QUALITY[t].durability * 100)}% durability` }));
-  container.replaceChildren(...groups, el('ul', { class: 'tiers' }, tiers));
+  // combo attacks: each pair of different melee foods, with both foods' icons
+  const combo = ([key, c]) => el('li', { class: 'food combo' }, [
+    el('div', { class: 'combo-icons' }, key.split('+').map((type) => iconCanvas(30, (g, s) => drawFoodIcon(g, type, s / 2, s / 2 + 1, 9)))),
+    el('div', {}, [el('b', { text: c.name }), el('span', { text: c.desc }), el('em', { text: `${key.split('+').map((t) => FOODS[t].name).join(' + ')} · ${c.damage} damage` })]),
+  ]);
+  const combos = [
+    el('h4', { class: 'food-role', text: `Combos: carry two different melee foods. Land ${COMBO.build} hits in a row and your next swing is the pair's own finisher.` }),
+    el('ul', { class: 'foods' }, Object.entries(COMBOS).map(combo)),
+  ];
+  container.replaceChildren(...groups, ...combos, el('ul', { class: 'tiers' }, tiers));
 }
 
 /** The role guide: what each role is good at, and which animals have it. */
