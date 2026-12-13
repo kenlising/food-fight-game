@@ -149,6 +149,35 @@ export const FOOD_MODELS = {
   ],
 };
 
+/**
+ * Armor pieces as 3D models (melon helmet, waffle vest, bread loafers). Higher levels get a
+ * silver (level 2) or gold (level 3) band, the same trim colours the icons use.
+ */
+const TRIM = [null, '#c9d3dc', '#ffd23a'];
+export const ARMOR_MODELS = {
+  head: (level = 1) => [ // half a watermelon worn as a helmet: green stripes outside, red inside the rim
+    P('ball', [0, 0, 0], [0.9, 0.62, 0.9], '#3a8a2a'),
+    ...ring(6, (a) => P('ball', [Math.cos(a) * 0.62, 0.12, Math.sin(a) * 0.62], [0.12, 0.42, 0.12], '#2a5a1a', { line: false })),
+    P('cyl', [0, -0.12, 0], [0.88, 0.1], '#f4f0d0', { line: false }),
+    P('cyl', [0, -0.2, 0], [0.8, 0.08], '#e84a5a'),
+    ...ring(5, (a) => P('ball', [Math.cos(a) * 0.5, -0.24, Math.sin(a) * 0.5], [0.06, 0.04, 0.09], '#1a1416', { line: false })),
+    ...(TRIM[level - 1] ? [P('cyl', [0, 0.02, 0], [0.92, 0.12], TRIM[level - 1], { line: false })] : []),
+  ],
+  body: (level = 1) => [ // a waffle vest: a golden waffle square with a grid of pockets and two straps
+    P('box', [0, 0, 0], [1.3, 1.2, 0.36], '#e8b04a'),
+    ...[-0.4, 0, 0.4].flatMap((x) => [-0.36, 0.04, 0.44].map((y) => P('box', [x, y - 0.04, 0.17], [0.26, 0.26, 0.06], '#c88a2a', { line: false }))),
+    ...[-0.4, 0.4].map((x) => P('box', [x, 0.72, 0], [0.24, 0.3, 0.3], '#d89a3a')),
+    P('ball', [0.2, 0.3, 0.2], [0.18, 0.1, 0.12], '#fff4d0', { line: false }), // a pat of butter
+    ...(TRIM[level - 1] ? [P('box', [0, -0.56, 0], [1.34, 0.12, 0.4], TRIM[level - 1], { line: false })] : []),
+  ],
+  feet: (level = 1) => [-0.38, 0.38].flatMap((x) => [ // a pair of bread-loaf shoes
+    P('ball', [x, 0, 0.05], [0.32, 0.28, 0.62], '#c98a3a'),
+    P('ball', [x, 0.14, 0.12], [0.24, 0.12, 0.48], '#e8b060', { line: false }),
+    P('cyl', [x, -0.24, 0.05], [0.3, 0.06], '#7a4a1a', { line: false }),
+    ...(TRIM[level - 1] ? [P('cyl', [x, 0.05, -0.32], [0.18, 0.1], TRIM[level - 1], { dir: [0, 0, 1], line: false })] : []),
+  ]),
+};
+
 /** Which model each food uses for its flying shots, when it differs from the food itself. */
 export const SHOT_MODEL = { boba: 'pearl', seeds: 'seed' };
 /** Long foods held like weapons point along +z (the renderer turns them to the swing). */
