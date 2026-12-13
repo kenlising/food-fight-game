@@ -9,15 +9,15 @@ import { mixHex, shadeHex } from '../shared/color.js';
 import { mesaEdge, onRamp, mesaHeight } from '../world/terrain.js';
 
 export const STAGES = {
-  chocolate: { sky: '#bfe6ff', fog: '#cfe7c4', hemi: ['#e8f6ff', '#6b8a3c'], sun: '#fff2d2', scenery: 'hills' },
-  boracay: { sky: '#bdeeff', fog: '#c8eef0', hemi: ['#f0fbff', '#c8b890'], sun: '#fff8e6', scenery: 'islands' },
-  banaue: { sky: '#cfe4ef', fog: '#c4d8cc', hemi: ['#eef6ff', '#4f7a3a'], sun: '#fff0d6', scenery: 'terraces' },
-  mayon: { sky: '#d8d4d0', fog: '#c9c0b8', hemi: ['#f2eee8', '#5a4a40'], sun: '#ffe6c8', scenery: 'volcano' },
-  elnido: { sky: '#b8ecff', fog: '#c0ecea', hemi: ['#effbff', '#5a7a4a'], sun: '#fff6dc', scenery: 'karsts' },
-  vigan: { sky: '#cfe6f4', fog: '#d8d4c4', hemi: ['#f4f0e8', '#7a6a4a'], sun: '#ffe8c8', scenery: 'town' },
-  batanes: { sky: '#a8d8f4', fog: '#c4dcd8', hemi: ['#eef8ff', '#5a8a3c'], sun: '#fff4dc', scenery: 'cliffs' },
-  siargao: { sky: '#b4ecff', fog: '#c4ecea', hemi: ['#f0fbff', '#a8b07a'], sun: '#fff8e2', scenery: 'coconuts' },
-  apo: { sky: '#c8dce4', fog: '#b8ccc0', hemi: ['#eaf2f4', '#3f5a34'], sun: '#fff0d8', scenery: 'mountains' },
+  chocolate: { sky: '#bfe6ff', fog: '#cfe7c4', hemi: ['#e8f6ff', '#6b8a3c'], sun: '#fff2d2', scenery: 'hills', path: '#c9a46a' },
+  boracay: { sky: '#bdeeff', fog: '#c8eef0', hemi: ['#f0fbff', '#c8b890'], sun: '#fff8e6', scenery: 'islands', path: '#dcc898' },
+  banaue: { sky: '#cfe4ef', fog: '#c4d8cc', hemi: ['#eef6ff', '#4f7a3a'], sun: '#fff0d6', scenery: 'terraces', path: '#a88a5e' },
+  mayon: { sky: '#d8d4d0', fog: '#c9c0b8', hemi: ['#f2eee8', '#5a4a40'], sun: '#ffe6c8', scenery: 'volcano', path: '#9a8a78' },
+  elnido: { sky: '#b8ecff', fog: '#c0ecea', hemi: ['#effbff', '#5a7a4a'], sun: '#fff6dc', scenery: 'karsts', path: '#d8c49a' },
+  vigan: { sky: '#cfe6f4', fog: '#d8d4c4', hemi: ['#f4f0e8', '#7a6a4a'], sun: '#ffe8c8', scenery: 'town', path: '#b8876a' },
+  batanes: { sky: '#a8d8f4', fog: '#c4dcd8', hemi: ['#eef8ff', '#5a8a3c'], sun: '#fff4dc', scenery: 'cliffs', path: '#bfae8a' },
+  siargao: { sky: '#b4ecff', fog: '#c4ecea', hemi: ['#f0fbff', '#a8b07a'], sun: '#fff8e2', scenery: 'coconuts', path: '#d8c49a' },
+  apo: { sky: '#c8dce4', fog: '#b8ccc0', hemi: ['#eaf2f4', '#3f5a34'], sun: '#fff0d8', scenery: 'mountains', path: '#8a6a48' },
 };
 
 export const WALL_HEIGHT = 34;
