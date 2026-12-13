@@ -3,6 +3,7 @@
 // how zoomed in, and screen shake.
 import { MAP_SIZE } from '../core/config.js';
 import { clamp, rnd } from '../shared/math.js';
+import { options } from '../shared/options.js';
 
 export const createCamera = () => ({ x: MAP_SIZE / 2, y: MAP_SIZE / 2, zoom: 1, width: 800, height: 600, shake: 0, ox: 0, oy: 0 });
 
@@ -29,8 +30,9 @@ export function updateCamera(cam, target, dt) {
   cam.x += (target.x - cam.x) * k;
   cam.y += (target.y - cam.y) * k;
   cam.shake = Math.max(0, cam.shake - dt * 30);
-  cam.ox = rnd(-cam.shake, cam.shake);
-  cam.oy = rnd(-cam.shake, cam.shake);
+  const shake = options.shake ? cam.shake : 0; // screen shake can be turned off in Settings
+  cam.ox = rnd(-shake, shake);
+  cam.oy = rnd(-shake, shake);
 }
 
 export function viewRect(cam, pad = 0) {
