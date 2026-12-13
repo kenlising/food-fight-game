@@ -28,13 +28,13 @@ export const FOODS = {
     knockback: 160, color: '#fff3c4', splat: 16, natural: true, desc: 'A single popped kernel.' },
 
   // ---- melee ----
-  baguette: { name: 'Baguette sword', role: 'melee', kind: 'melee', damage: 25, cooldown: 0.5, range: 82, arc: 1.05, knockback: 480,
+  baguette: { name: 'Baguette sword', role: 'melee', kind: 'melee', damage: 28, cooldown: 0.5, range: 82, arc: 1.05, knockback: 480,
     durability: 24, spoil: 0.06, heal: 26, color: '#d9a35a', desc: 'A crusty sword with huge knockback.' },
-  candycane: { name: 'Candy cane hammer', role: 'melee', kind: 'melee', damage: 36, cooldown: 0.9, range: 74, arc: 0.9, knockback: 300, stun: 0.7,
+  candycane: { name: 'Candy cane hammer', role: 'melee', kind: 'melee', damage: 40, cooldown: 0.9, range: 74, arc: 0.9, knockback: 300, stun: 0.7,
     durability: 16, spoil: 0.02, heal: 20, color: '#e8394a', desc: 'Slow, heavy smash that leaves rivals dizzy.' },
-  spaghetti: { name: 'Spaghetti whip', role: 'melee', kind: 'melee', damage: 16, cooldown: 0.6, range: 150, arc: 0.32, knockback: -420, whip: true,
+  spaghetti: { name: 'Spaghetti whip', role: 'melee', kind: 'melee', damage: 18, cooldown: 0.6, range: 150, arc: 0.32, knockback: -420, whip: true,
     durability: 20, spoil: 0.08, heal: 22, color: '#f2cf6a', desc: 'Long-reach lash that yanks rivals toward you.' },
-  fishsticks: { name: 'Fish stick daggers', role: 'melee', kind: 'melee', damage: 10, cooldown: 0.2, range: 60, arc: 0.8, knockback: 120,
+  fishsticks: { name: 'Fish stick daggers', role: 'melee', kind: 'melee', damage: 11, cooldown: 0.2, range: 60, arc: 0.8, knockback: 120,
     durability: 40, spoil: 0.1, heal: 18, color: '#e8a64a', desc: 'Lightning-fast double stabs. Stay close!' },
 
   // ---- ranged ----
@@ -66,11 +66,11 @@ export const FOODS = {
   soda: { name: 'Soda', role: 'support', kind: 'drink', cooldown: 1.2, drink: ['speed', 6],
     durability: 3, spoil: 0.01, heal: 12, color: '#4fc3ff', desc: 'Sip for a 6-second speed boost. Three sips a can.' },
   smoothie: { name: 'Berry smoothie', role: 'support', kind: 'drink', cooldown: 1.2, drink: ['regen', 6, 7],
-    durability: 2, spoil: 0.03, heal: 20, color: '#b04fbf', desc: 'Sip to heal 76 health over 6 seconds.' },
+    durability: 2, spoil: 0.03, heal: 20, color: '#b04fbf', desc: 'Sip to heal 109 health over 6 seconds.' },
   shake: { name: 'Protein shake', role: 'support', kind: 'drink', cooldown: 1.2, drink: ['power', 7],
     durability: 2, spoil: 0.02, heal: 14, color: '#c99a5b', desc: 'Sip for 7 seconds of 30% harder hits.' },
   jello: { name: 'Jello shield', role: 'support', kind: 'drink', cooldown: 1.5, drink: ['shield', 10, 40],
-    durability: 2, spoil: 0.02, heal: 12, color: '#4fd18a', desc: 'A wobbly shield that soaks the next 72 damage.' },
+    durability: 2, spoil: 0.02, heal: 12, color: '#4fd18a', desc: 'A wobbly shield that soaks the next 104 damage.' },
   fortune: { name: 'Fortune cookie', role: 'support', kind: 'drink', cooldown: 1, drink: 'fortune',
     durability: 1, spoil: 0.01, heal: 10, color: '#e8c07a', desc: 'Crack it open for a random buff.' },
   banana: { name: 'Banana peels', role: 'support', kind: 'trap', cooldown: 0.8, trap: 'banana',
