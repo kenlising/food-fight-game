@@ -3,12 +3,13 @@
 // armor, visit the chef, find better food, grab a lunchbox, keep up with its team), fights a rival it can see, eats when hurt,
 // uses support food and its skill when the moment suits it, and leans toward the food
 // its role is good with. It returns the same intent a player would.
-import { CALM_START, DIFFICULTY, ULT, VISION, DROP, FIGHTER, REVIVE } from '../core/config.js';
+import { CALM_START, DIFFICULTY, ULT, VISION, DROP, FIGHTER, REVIVE, MELEE } from '../core/config.js';
 import { blankIntent } from '../core/intent.js';
 import { clamp, distXY, unit } from '../shared/math.js';
 import { FOODS, isAttackFood } from '../items/foods.js';
 import { steerToward, wallBetween, gaveUpOn } from './nav.js';
 import { attackType, eatValue, hasFreeSlot, weaponScore, isDualWield } from '../items/inventory.js';
+import { comboKey } from '../items/combos.js';
 import { nearestLoot, reachableWeapon } from '../items/loot.js';
 import { lineOfSight, insideMap } from '../world/map.js';
 import { isOutside } from '../world/ring.js';
@@ -45,11 +46,16 @@ const isFightingFood = (w) => w && isAttackFood(w.type);
 const SUPPORT_VALUE = 20; // how much a CPU values a drink or trap, compared with weaponScore
 const ROLE_LIKES = 1.3; // a role's favourite kind of food counts this much more
 const MELEE_REACH = { tank: 180 };
+const COMBO_LIKES = 1.4; // ...and one that makes a combo with the other melee food held
 const DUAL_LIKES = 1.6; // how much more a CPU values a melee food it could dual wield
 const DUAL_REACH = 240; // dual wielders go in for the swing from this far
 const DUAL_LUNGE_IN = 90; // and swing this far out, letting the lunge carry them in
 const CHEF_TRIP = 1100; // how far a CPU will walk to the chef
-const ARMOR_TRIP = 500; // how far a CPU will walk for better armor // switch to melee food when a target is this close
+const ARMOR_TRIP = 500; // how far a CPU will walk for better armor
+// Ranged play: a CPU holding thrown food steps out of the way of food flying at it (better CPUs
+// notice more often), and stays out of reach of a rival holding melee food instead of trading up close.
+const DODGE = { look: 280, miss: 26, time: 0.32, wait: 0.5, notice: 0.85 };
+const KITE = 150; // how far past a melee rival's reach (and lunge) a thrower likes to stay
 // When a CPU uses each support food: a check on (fighter, target, distance).
 const SUPPORT_USE = {
   speed: (f, t, d) => t && d < 500,
@@ -66,8 +72,11 @@ function foodValue(f, w, skip = -1) {
   if (!w) return 0;
   const food = FOODS[w.type], base = isAttackFood(w.type) ? weaponScore(w) : SUPPORT_VALUE * Math.min(1, w.dur);
   // a melee food that pairs with another of the same kind (dual wielding) is worth more
-  const pair = food.kind === 'melee' && !food.natural && f.slots.some((s, i) => i !== skip && s && s !== w && s.type === w.type);
-  return base * (food.role === ROLES[f.animal.role]?.prefers ? ROLE_LIKES : 1) * (pair ? DUAL_LIKES : 1);
+  // ...and so is one that makes a combo with a different melee food already held
+  const others = f.slots.filter((s, i) => i !== skip && s && s !== w);
+  const pair = food.kind === 'melee' && !food.natural && others.some((s) => s.type === w.type);
+  const combo = food.kind === 'melee' && others.some((s) => FOODS[s.type].kind === 'melee' && comboKey(s.type, w.type));
+  return base * (food.role === ROLES[f.animal.role]?.prefers ? ROLE_LIKES : 1) * (pair ? DUAL_LIKES : combo ? COMBO_LIKES : 1);
 }
 
 /** Is the chef here, with something to upgrade and a spare food to pay with? (CPUs keep one to fight with.) */
@@ -81,6 +90,22 @@ const cheapestFood = (f) => f.slots.reduce((best, w, i) => (w && (best < 0 || fo
 
 const ultReady = (f) => f.ult >= ULT.charge;
 
+/** Food flying at f from a rival, close enough to dodge: which way to step, or null. */
+function incoming(world, f) {
+  for (const s of world.shots) {
+    if (s.phase !== 'out' || s.owner === f.id) continue;
+    const owner = world.fighters[s.owner];
+    if (!owner || !isFoe(owner, f)) continue;
+    const rx = f.x - s.x, ry = f.y - s.y, along = rx * s.dx + ry * s.dy;
+    if (along <= 0 || along > DODGE.look) continue;
+    const side = rx * s.dy - ry * s.dx; // how far off the shot's line f stands, and on which side
+    if (Math.abs(side) > f.r + s.r + DODGE.miss) continue;
+    const away = side >= 0 ? 1 : -1;
+    return { x: s.dy * away, y: -s.dx * away };
+  }
+  return null;
+}
+
 const idealRange = (food) => (food.kind === 'melee' ? food.range * 0.4 : IDEAL_RANGE[food.kind] ?? clamp(food.range * 0.6, 120, 480));
 const SWAP_MARGIN = 1.3; // a ground food must be this much better to swap for it
 const STICKY = 0.6; // a new loot goal must be this much nearer than the current one to switch to it
@@ -90,7 +115,7 @@ export function createBrain(rng, level) {
   return {
     skill: rng.range(...d.skill), reactMul: d.react, sight: d.sight, skillUse: d.skillUse,
     target: -1, react: 0, scan: 0, strafe: rng.sign(), strafeTimer: 0, wanderTimer: 0, wander: null,
-    seed: rng.range(0, 9), stuck: 0, unstick: 0, unstickDir: 1,
+    seed: rng.range(0, 9), stuck: 0, unstick: 0, unstickDir: 1, dodge: null, dodgeT: 0, dodgeWait: 0,
   };
 }
 
@@ -290,8 +315,24 @@ function engage(world, f, b, t, d, hasGoal, intent) {
   intent.angle = Math.atan2(ay - f.y, ax - f.x) + (1 - b.skill) * 0.32 * Math.sin(world.time * 2.3 + b.seed);
   intent.aimDist = distXY(ax, ay, f.x, f.y);
   const ux = (t.x - f.x) / (d || 1), uy = (t.y - f.y) / (d || 1), dual = food.kind === 'melee' && isDualWield(f);
+  // throwers dodge: step off the line of food coming at them, then carry on
+  if (food.kind !== 'melee' && b.dodgeWait <= 0) {
+    const step = incoming(world, f);
+    if (step) {
+      b.dodgeWait = DODGE.wait;
+      if (rng.chance(b.skill * DODGE.notice)) [b.dodge, b.dodgeT] = [step, DODGE.time];
+    }
+  }
+  if (b.dodgeT > 0) {
+    intent.mx = b.dodge.x;
+    intent.my = b.dodge.y;
+    return finishAttack(world, f, b, t, d, food, dual, intent);
+  }
   if (!hasGoal) {
-    const ideal = idealRange(food);
+    const theirs = FOODS[attackType(t)];
+    // against a melee rival, a thrower keeps out of swing (and lunge) reach
+    const ideal = food.kind !== 'melee' && theirs.kind === 'melee' && !theirs.natural
+      ? Math.min(food.range * 0.85, Math.max(idealRange(food), theirs.range + MELEE.lunge + KITE)) : idealRange(food);
     // hit and run: a dual wielder backs off while its after-hit speed burst lasts, then darts in again
     const radial = dual && f.status.speed && f.cooldown > 0.05 ? -1 : d > ideal + 40 ? 1 : d < ideal - 50 ? -0.8 : 0;
     if (b.strafeTimer <= 0) {
@@ -305,6 +346,12 @@ function engage(world, f, b, t, d, hasGoal, intent) {
       intent.my -= uy * 0.8;
     }
   }
+  finishAttack(world, f, b, t, d, food, dual, intent);
+}
+
+/** Whether to attack, dash, or use the skill or ultimate at this rival. */
+function finishAttack(world, f, b, t, d, food, dual, intent) {
+  const { rng } = world;
   intent.fire = b.react <= 0 && isAttackFood(attackType(f)) && d < (food.kind === 'melee' ? food.range + t.r + (dual ? DUAL_LUNGE_IN : 0) : food.range * 0.92);
   intent.dash = (f.flash > 0.06 && rng.chance(0.05)) || (food.kind === 'melee' && d > 120 && d < 260 && rng.chance(0.03));
   intent.skill = SKILLS[f.animal.skill].botWants(world, f, t, d) && rng.chance(b.skillUse * 0.1);
@@ -339,6 +386,8 @@ export function think(world, f, dt) {
   b.unstick -= dt;
   b.react -= dt;
   b.scan -= dt;
+  b.dodgeWait -= dt;
+  b.dodgeT -= dt;
 
   const [target, d] = findTarget(world, f, b);
   if (!target) b.target = -1;
