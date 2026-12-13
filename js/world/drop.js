@@ -9,10 +9,10 @@
 // Air deliveries: from the second ring on, a crate floats down under a banana leaf somewhere
 // in the next circle. Everyone sees where it will land; when it does, it bursts open into the
 // best food and armor, so it's worth fighting over.
-import { DROP, AIRDROP, FIGHTER } from '../core/config.js';
+import { DROP, AIRDROP, FIGHTER, LUNCH } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { clamp, distXY, unit } from '../shared/math.js';
-import { FOOD_POOL, START_FOOD } from '../items/foods.js';
+import { FOOD_POOL, START_FOOD, isAttackFood } from '../items/foods.js';
 import { createWeapon } from '../items/inventory.js';
 import { createArmor, ARMOR_SLOTS, MAX_LEVEL } from '../items/armor.js';
 import { addWeaponLoot, addArmorLoot, addBoxLoot } from '../items/loot.js';
@@ -117,6 +117,20 @@ export function updateAir(world, f, intent, dt) {
   f.air = null;
   f.glide = null;
   emit(world, 'touchdown', { id: f.id, x: f.x, y: f.y });
+  packLunch(world, f);
+}
+
+const LUNCH_FOODS = FOOD_POOL.filter((t) => t !== START_FOOD && isAttackFood(t));
+/** Drops one random fighting food a few steps from where an animal landed, somewhere clear. */
+export function packLunch(world, f) {
+  const { rng } = world, type = rng.pick(LUNCH_FOODS), a0 = rng.angle(), dist = rng.range(...LUNCH.dist);
+  for (let i = 0; i < 6; i++) {
+    const a = a0 + (i * Math.PI) / 3, x = f.x + Math.cos(a) * dist, y = f.y + Math.sin(a) * dist;
+    if (x < 40 || y < 40 || x > world.size - 40 || y > world.size - 40 || !isClear(world, x, y, 14)) continue;
+    addWeaponLoot(world, createWeapon(type, LUNCH.tier), x, y);
+    return;
+  }
+  addWeaponLoot(world, createWeapon(type, LUNCH.tier), f.x, f.y); // nowhere clear nearby: right where it landed
 }
 
 // ---- the chef's air deliveries ----
