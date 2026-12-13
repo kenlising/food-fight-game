@@ -6,6 +6,7 @@ import { emit } from '../core/events.js';
 import { FOODS, PAW, foodDps } from './foods.js';
 import { QUALITY, weaponPower, freshness } from './quality.js';
 import { roleMul } from '../fighters/roles.js';
+import { comboKey } from './combos.js';
 
 export function createWeapon(type, tier = 'good', fresh = 1) {
   const max = Math.round(FOODS[type].durability * QUALITY[tier].durability);
@@ -19,6 +20,13 @@ export const hasFreeSlot = (f) => f.slots.some((s) => !s);
 export const isDualWield = (f) => {
   const [a, b] = f.slots;
   return Boolean(a && b && a.type === b.type && FOODS[a.type].kind === 'melee' && !FOODS[a.type].natural);
+};
+
+/** Two different melee foods that make a combo attack: the combo's key (see combos.js), or null. */
+export const comboOf = (f) => {
+  const [a, b] = f.slots;
+  if (!a || !b || FOODS[a.type].kind !== 'melee' || FOODS[b.type].kind !== 'melee') return null;
+  return comboKey(a.type, b.type);
 };
 
 export function selectSlot(f, i) {
