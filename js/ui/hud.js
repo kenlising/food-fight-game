@@ -7,7 +7,9 @@ import { TAU, distXY } from '../shared/math.js';
 import { byId, el } from '../shared/dom.js';
 import { FOODS, FOOD_ROLES } from '../items/foods.js';
 import { QUALITY, freshness } from '../items/quality.js';
-import { activeWeapon, attackType, eatValue, hasFreeSlot, isDualWield } from '../items/inventory.js';
+import { activeWeapon, attackType, eatValue, hasFreeSlot, isDualWield, comboOf } from '../items/inventory.js';
+import { COMBOS } from '../items/combos.js';
+import { COMBO } from '../core/config.js';
 import { reachableWeapon } from '../items/loot.js';
 import { SKILLS, ULTS } from '../fighters/skills.js';
 import { STATUSES, hasStatus } from '../fighters/status.js';
@@ -25,6 +27,9 @@ import { squadLeader, landingSpot } from '../fighters/squad.js';
 import { dropProgress, canJump } from '../world/drop.js';
 import { cardInReach, kitchenInReach } from '../world/recovery.js';
 import { RECOVER } from '../core/config.js';
+import { keyOf, options } from '../shared/options.js';
+import { placeAt } from '../world/places.js';
+import { PLACES } from '../core/config.js';
 
 const MINIMAP_EVERY = 6; // redraw the minimap every few frames
 export const PING_COLORS = { enemy: '#ff4a3a', loot: '#ffd23a', go: '#4aa8ff' };
@@ -43,14 +48,14 @@ function buildSlot(button, index) {
   const name = el('span', { class: 'slot-name' });
   const tier = el('span', { class: 'slot-tier' });
   const bar = el('span', { class: 'slot-dur' }, el('i'));
-  button.replaceChildren(icon, el('span', { class: 'slot-text' }, [name, tier]), bar, el('kbd', { text: String(index + 1) }));
+  button.replaceChildren(icon, el('span', { class: 'slot-text' }, [name, tier]), bar, el('kbd', { text: keyOf(`slot${index + 1}`), 'data-key': `slot${index + 1}` }));
   return { button, icon, name, tier, sig: null };
 }
 
 export function createHud(controls) {
   const $ = byId;
   const r = Object.fromEntries(['hud', 'hudAlive', 'hudKills', 'hudRing', 'hpBar', 'hpText', 'statusList', 'feed', 'prompt', 'warn', 'vignette',
-    'armorList', 'bSkill', 'bSkillName', 'bUlt', 'bUltName', 'bDash', 'bEat', 'bEatText', 'bGrab', 'bGrabText', 'bDrop', 'bFire', 'bPing', 'squad', 'squadCtl', 'bLead', 'bSolo', 'minimap', 'stickMove', 'stickAim'].map((id) => [id, $(id)]));
+    'armorList', 'bSkill', 'bSkillName', 'bUlt', 'bUltName', 'bDash', 'bEat', 'bEatText', 'bGrab', 'bGrabText', 'bDrop', 'bFire', 'bPing', 'squad', 'squadCtl', 'bLead', 'bSolo', 'minimap', 'stickMove', 'stickAim', 'placeBanner', 'placeName', 'placeKind'].map((id) => [id, $(id)]));
   const slots = [0, 1].map((i) => buildSlot($(`slot${i}`), i));
   const armorChips = ARMOR_SLOTS.map((slot) => {
     const icon = el('canvas', { width: 48, height: 48 }), level = el('span');
@@ -60,7 +65,7 @@ export function createHud(controls) {
   r.armorList.replaceChildren(...armorChips.map((a) => a.li));
   const mini = r.minimap.getContext('2d');
   const cache = new Map();
-  let frame = 0;
+  let frame = 0, lastPlace = null;
 
   const setText = (node, text) => {
     if (cache.get(node) !== text) {
@@ -75,10 +80,12 @@ export function createHud(controls) {
       node.style.setProperty(name, value);
     }
   };
-  const setButton = (node, text, key) => {
-    if (cache.get(node) === text) return;
-    cache.set(node, text);
-    node.replaceChildren(text, el('kbd', { text: key }));
+  /** A button's words and the key it's on (action: which key, from Settings). */
+  const setButton = (node, text, action) => {
+    const key = keyOf(action);
+    if (cache.get(node) === text + key) return;
+    cache.set(node, text + key);
+    node.replaceChildren(text, el('kbd', { text: key, 'data-key': action }));
   };
   const setList = (node, key, items) => {
     if (cache.get(node) === key) return;
@@ -144,10 +151,10 @@ export function createHud(controls) {
     const spot = team && !me.solo ? landingSpot(world, me.team) : null, leader = team ? squadLeader(world, me.team) : null;
     if (me.air.phase !== 'ride') return spot && world.squads[me.team].spot ? 'Glide to the landing spot (the blue mark)' : 'Steer to pick your landing spot';
     if (!canJump(world.drop)) return dropProgress(world.drop) < world.drop.enter ? 'Almost over the island… get ready to jump' : 'Jumping!';
-    const jump = touch ? 'Jump button' : 'Space or click: jump';
-    if (!team) return touch ? 'Tap Jump whenever you like!' : 'Press Space or click to jump, any time!';
+    const jump = touch ? 'Jump button' : `${keyOf('dash')} or click: jump`;
+    if (!team) return touch ? 'Tap Jump whenever you like!' : `Press ${keyOf('dash')} or click to jump, any time!`;
     if (me.solo) return `Going solo · ${jump}`;
-    const pick = touch ? 'tap the map: landing spot' : 'Z or map: landing spot';
+    const pick = touch ? 'tap the map: landing spot' : `${keyOf('ping')} or map: landing spot`;
     if (leader !== me) return `${leader.name || leader.animal.name} leads the landing · ${pick}`;
     if (world.squads[me.team].spot && dropProgress(world.drop) >= world.squads[me.team].spot.jumpAt) return 'Jump now to reach the landing spot!';
     return `You lead the squad · ${jump} · ${pick}`;
@@ -158,6 +165,23 @@ export function createHud(controls) {
     mini.setTransform(1, 0, 0, 1, 0, 0);
     mini.fillStyle = THEMES[world.theme].ground;
     mini.fillRect(0, 0, size, size);
+    // dirt paths and village plazas, so the named places stand out
+    mini.strokeStyle = 'rgba(120,84,40,.45)';
+    mini.lineWidth = Math.max(2, PLACES.pathWidth * k);
+    mini.lineCap = 'round';
+    mini.lineJoin = 'round';
+    for (const p of world.paths || []) {
+      mini.beginPath();
+      p.pts.forEach((q, i) => (i ? mini.lineTo(q.x * k, q.y * k) : mini.moveTo(q.x * k, q.y * k)));
+      mini.stroke();
+    }
+    mini.fillStyle = 'rgba(120,84,40,.45)';
+    for (const p of world.places || []) {
+      if (p.kind !== 'village') continue;
+      mini.beginPath();
+      mini.arc(p.x * k, p.y * k, Math.max(4, PLACES.plaza * k), 0, TAU);
+      mini.fill();
+    }
     mini.fillStyle = 'rgba(42,26,20,.55)';
     for (const w of world.walls) if (!w.fake || w.found) mini.fillRect(w.x * k, w.y * k, Math.max(2, w.w * k), Math.max(2, w.h * k));
     mini.fillStyle = '#3a2410';
@@ -176,13 +200,26 @@ export function createHud(controls) {
     mini.setLineDash([]);
     const radar = me?.alive && (hasStatus(me, 'keen') ? world.size : ROLES[me.animal.role]?.radar);
     if (radar) {
-      // Scouts see rivals close by (but not hidden ones) on the minimap.
+      // Scouts see rivals close by (but not hidden ones) on the minimap: red triangles, so they
+      // don't look like teammates (round) even to someone who can't tell red from blue.
       mini.fillStyle = '#e8394a';
+      mini.strokeStyle = '#2a1a14';
+      mini.lineWidth = 2;
       for (const f of world.fighters) {
-        if (f !== me && f.alive && (!f.hidden || hasStatus(me, 'keen')) && distXY(f.x, f.y, me.x, me.y) < radar) {
+        if (f !== me && f.alive && f.team !== me.team && (!f.hidden || hasStatus(me, 'keen')) && distXY(f.x, f.y, me.x, me.y) < radar) {
+          const x = f.x * k, y = f.y * k;
           mini.beginPath();
-          mini.arc(f.x * k, f.y * k, 5, 0, TAU);
+          if (!options.colorAssist) { // plain red dots, unless colour-blind shapes are on
+            mini.arc(x, y, 5, 0, TAU);
+            mini.fill();
+            continue;
+          }
+          mini.moveTo(x, y - 7);
+          mini.lineTo(x + 6, y + 5);
+          mini.lineTo(x - 6, y + 5);
+          mini.closePath();
           mini.fill();
+          mini.stroke();
         }
       }
     }
@@ -275,6 +312,18 @@ export function createHud(controls) {
       mini.fill();
       mini.stroke();
     }
+    if (me?.air || !world.drop?.done) { // on the way down: every place's name, to pick where to land
+      mini.font = `${Math.round(size / 22)}px sans-serif`;
+      mini.textAlign = 'center';
+      mini.lineWidth = 3;
+      mini.strokeStyle = 'rgba(42,26,20,.85)';
+      mini.fillStyle = '#fff6e6';
+      for (const p of world.places || []) {
+        const x = Math.max(30, Math.min(size - 30, p.x * k)), y = Math.max(12, Math.min(size - 6, p.y * k - 6));
+        mini.strokeText(p.name, x, y);
+        mini.fillText(p.name, x, y);
+      }
+    }
     if (me?.alive) {
       mini.fillStyle = '#ffd23a';
       mini.strokeStyle = '#2a1a14';
@@ -300,8 +349,8 @@ export function createHud(controls) {
     const leader = team ? squadLeader(world, me.team) : null;
     const key = `${leader?.id}:${me.solo}|` + mates.map((f) => `${f.id}:${f.solo}:${f.alive ? (f.downed ? 'd' + Math.ceil(f.downed.hp / 10) : Math.ceil((f.hp / f.maxHp) * 20)) : 'x'}`).join();
     r.squadCtl.hidden = !team || !me.alive || !mates.some((f) => f.alive);
-    setButton(r.bLead, me.solo ? 'Rejoin & lead' : leader === me ? 'Pass lead' : 'Next leader', 'L');
-    setButton(r.bSolo, me.solo ? 'Rejoin' : 'Go solo', 'B');
+    setButton(r.bLead, me.solo ? 'Rejoin & lead' : leader === me ? 'Pass lead' : 'Next leader', 'lead');
+    setButton(r.bSolo, me.solo ? 'Rejoin' : 'Go solo', 'split');
     setList(r.squad, key, mates.map((f) => {
       const state = [!f.alive ? 'out' : f.downed ? 'down' : '', f === leader ? 'lead' : '', f.solo ? 'solo' : ''].filter(Boolean).join(' ');
       const li = el('li', { class: state }, [el('b', { text: f.name || f.animal.name }), el('i')]);
@@ -338,16 +387,20 @@ export function createHud(controls) {
     r.hpBar.classList.toggle('low', me.hp / me.maxHp < 0.35);
     setText(r.hpText, `${Math.ceil(me.hp)}/${me.maxHp} · ${me.animal.name} (${ROLES[me.animal.role].name})`);
 
-    const extra = { hidden: me.still >= VISION.stillTime ? 'Sneaking' : 'Hidden', dual: 'Dual wield' };
-    const effects = Object.keys(me.status).concat(me.hidden ? ['hidden'] : [], isDualWield(me) ? ['dual'] : []);
-    setList(r.statusList, effects.join() + extra.hidden, effects.map((n) =>
+    // a combo pair shows its name and how many hits it still needs (filled dots), or that it's ready
+    const combo = comboOf(me), built = combo && me.combo && world.time - me.combo.at <= COMBO.window ? me.combo.hits : 0;
+    const comboReady = combo && built >= COMBO.build;
+    const comboText = combo ? `${COMBOS[combo].name} ${comboReady ? 'ready!' : '●'.repeat(built) + '○'.repeat(COMBO.build - built)}` : '';
+    const extra = { hidden: me.still >= VISION.stillTime ? 'Sneaking' : 'Hidden', dual: 'Dual wield', combo: comboText };
+    const effects = Object.keys(me.status).concat(me.hidden ? ['hidden'] : [], isDualWield(me) ? ['dual'] : [], combo ? ['combo'] : []);
+    setList(r.statusList, effects.join() + extra.hidden + comboText, effects.map((n) =>
       el('li', { class: extra[n] || STATUSES[n].good ? 'good' : 'bad', text: extra[n] || STATUSES[n].label })));
     setList(r.feed, fx.feed.map((f) => f.text).join('|'), fx.feed.map((f) => el('li', { class: f.mine ? 'mine' : '', text: f.text })));
 
     me.slots.forEach((w, i) => updateSlot(slots[i], w, i === me.active));
     // the attack button says what the held food does: swing a melee food (or a paw), drink, set a trap, or throw
     const kind = FOODS[attackType(me)].kind;
-    const fireText = kind === 'melee' ? 'Swing' : kind === 'drink' ? 'Drink' : kind === 'trap' ? 'Set trap' : 'Throw';
+    const fireText = comboReady ? COMBOS[combo].name : kind === 'melee' ? 'Swing' : kind === 'drink' ? 'Drink' : kind === 'trap' ? 'Set trap' : 'Throw';
     if (r.bFire.textContent !== fireText) r.bFire.textContent = fireText;
     updateArmor(me);
     setText(r.bSkillName, skill.name);
@@ -361,7 +414,7 @@ export function createHud(controls) {
     r.hud.classList.toggle('air', Boolean(me.air));
     r.hud.classList.toggle('ride', ride);
     r.hud.classList.toggle('wait', ride && !canGo);
-    setButton(r.bDash, ride ? (canGo ? 'Jump!' : 'Wait…') : 'Dash', 'Space');
+    setButton(r.bDash, ride ? (canGo ? 'Jump!' : 'Wait…') : 'Dash', 'dash');
     setVar(r.bDash, '--cd', ride ? '0%' : `${Math.max(0, me.dashCooldown / (FIGHTER.dashCooldown * roleMul(me, 'dashCooldown'))) * 100}%`);
     setText(r.bEatText, weapon && !me.eating ? `Eat +${eatValue(weapon, me)}` : me.eating ? 'Munch…' : 'Eat');
     r.bEat.disabled = !weapon || Boolean(me.eating);
@@ -385,25 +438,25 @@ export function createHud(controls) {
       prompt = `Stay at the kitchen: bringing back ${carried}…`;
     } else if (kitchen) {
       button = `Bring back ${carried}`;
-      prompt = `E: cook ${carried} back at the Recovery Kitchen`;
+      prompt = `${keyOf('grab')}: cook ${carried} back at the Recovery Kitchen`;
     } else if (card) {
       button = `Take ${nameOf(world.fighters[card.of])}'s card`;
-      prompt = `E: pick up ${nameOf(world.fighters[card.of])}'s lunch card, then take it to a Recovery Kitchen`;
+      prompt = `${keyOf('grab')}: pick up ${nameOf(world.fighters[card.of])}'s lunch card, then take it to a Recovery Kitchen`;
     } else if (reviving?.downed) {
       button = `Reviving ${Math.floor((reviving.downed.revive / REVIVE.time) * 100)}%`;
       prompt = `Stay close: reviving ${reviving.name || reviving.animal.name}…`;
     } else if (mate) {
       button = `Revive ${mate.name || mate.animal.name}`;
-      prompt = `E: revive ${mate.name || mate.animal.name}`;
+      prompt = `${keyOf('grab')}: revive ${mate.name || mate.animal.name}`;
     } else if (offer) {
       const { piece, food } = offer, name = ARMOR[piece.slot].name, gives = FOODS[food.type].name;
       const what = piece.level < MAX_LEVEL ? `${name} to Lv ${piece.level + 1}` : `repair ${name}`;
       button = `Chef: ${what}`;
-      prompt = `E: give your ${gives} to the chef (${what})`;
+      prompt = `${keyOf('grab')}: give your ${gives} to the chef (${what})`;
     } else if (swap) {
       const swapText = `${QUALITY[ground.weapon.tier].label} ${FOODS[ground.weapon.type].name}`;
       button = `Swap: ${swapText}`;
-      prompt = `E to swap for ${swapText}`;
+      prompt = `${keyOf('grab')} to swap for ${swapText}`;
     }
     setText(r.bGrabText, button);
     if (me.air) prompt = airPrompt(world, me);
@@ -412,9 +465,21 @@ export function createHud(controls) {
     const warn = me.downed ? `You're down! Crawl to a teammate (${Math.ceil(me.downed.hp / REVIVE.bleed)}s left)`
       : myCard ? `Your team can bring you back: your lunch card has ${Math.ceil(myCard.life)}s left`
       : me.alive && me.cards.length ? `Carrying ${carried}'s card: find a Recovery Kitchen (pot on the map)`
-      : me.alive && !me.air && isOutside(world.ring, me.x, me.y) ? 'Get inside the ring! The ants are biting!' : '';
+      : me.alive && !me.air && isOutside(world.ring, me.x, me.y) ? 'Get inside the ring! The ants are biting! Follow the arrow' : '';
     setText(r.warn, warn);
 
+    // walking into a named place shows its name for a moment, like arriving somewhere
+    const here = me.alive && !me.air ? placeAt(world.places, me.x, me.y) : null;
+    if (here !== lastPlace) {
+      lastPlace = here;
+      if (here) {
+        setText(r.placeName, here.name);
+        setText(r.placeKind, here.kind === 'village' ? 'Village · food in the plaza' : here.kind === 'landmark' ? 'Landmark · food inside' : 'Grove · cover under the trees');
+        r.placeBanner.classList.remove('show');
+        void r.placeBanner.offsetWidth; // restart the fade
+        r.placeBanner.classList.add('show');
+      }
+    }
     setVar(r.vignette, '--hurt', fx.hurt.toFixed(2));
     placeStick(r.stickMove, controls.sticks.move);
     placeStick(r.stickAim, controls.sticks.aim);
