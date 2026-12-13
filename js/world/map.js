@@ -2,11 +2,12 @@
 // Builds a themed field from a seed: props, cover, walls, secret rooms with a fake
 // wall, and burrow pairs. Also answers questions about it: is this spot free,
 // can A see B, push this animal out of anything solid.
-import { MAP_SIZE, FIGHTER, SECRETS, TERRAIN, CLIFF } from '../core/config.js';
+import { MAP_SIZE, FIGHTER, SECRETS, TERRAIN, CLIFF, PLACES } from '../core/config.js';
 import { TAU, clamp, distXY, circleHitsRect, closestOnRect, segmentHitsRect } from '../shared/math.js';
 import { THEMES } from './themes.js';
-import { makeBuilding } from './buildings.js';
+import { makeBuilding, BUILDINGS } from './buildings.js';
 import { makeTerrain, hillBetween, planMesa, mesaEdge, onRamp } from './terrain.js';
+import { planPlaces, planPaths, pathClearance } from './places.js';
 
 const EDGE = 140;
 const SPAWN_CLEARANCE = 70;
@@ -63,15 +64,20 @@ function looseWall(rng, map) {
 /** spawns: from spawnSpots. size: the field's width. Bigger fields get more of everything, by area. */
 export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
   const theme = THEMES[themeId], area = (size / MAP_SIZE) ** 2, more = (n) => Math.round(n * area);
-  const map = { size, obstacles: [], walls: [], cover: [], burrows: [], decor: [], rooms: [], buildings: [], reserved: [] };
+  const map = { size, obstacles: [], walls: [], cover: [], burrows: [], decor: [], rooms: [], buildings: [], reserved: [], places: [], paths: [] };
   map.reserved = spawns.map((p) => ({ x: p.x, y: p.y, c: SPAWN_CLEARANCE }));
   // cliffs first: raised plateaus with sheer sides, kept clear of buildings and spawn points
   const mesas = [];
   for (let i = 0; i < more(theme.terrain?.mesas || 0); i++) {
     const r = rng.range(...CLIFF.radius), spot = freeSpot(rng, map, r * 1.2 + 60, CLIFF.ramp * 0.6);
     if (!spot) continue;
-    mesas.push(planMesa(rng, spot.x, spot.y, r));
+    const m = planMesa(rng, spot.x, spot.y, r);
+    mesas.push(m);
     map.reserved.push({ ...spot, c: r * 1.2 + CLIFF.ramp * 0.5 });
+    for (const k of [0.35, 0.7, 1.05]) { // and its ramp stays clear, so nothing is built on the slope or blocks the way up
+      const d = r * 1.15 + CLIFF.ramp * k;
+      map.reserved.push({ x: m.x + Math.cos(m.ramp) * d, y: m.y + Math.sin(m.ramp) * d, c: 95 });
+    }
   }
 
   for (let i = 0; i < more(SECRETS.rooms); i++) {
@@ -81,31 +87,91 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
     map.rooms.push(spot);
     map.reserved.push({ ...spot, c: SECRETS.roomSize * 0.72 });
   }
-  // the place's buildings and landmarks go down before trees and rocks, so nothing grows inside them
-  for (const { kind, count } of theme.buildings || []) {
-    for (let i = 0; i < more(count); i++) {
-      const turned = rng.chance(0.5), probe = makeBuilding(rng, kind, 0, 0, -1, turned).building, reach = Math.hypot(probe.w, probe.h) / 2;
-      const spot = freeSpot(rng, map, reach, 50);
-      if (!spot) continue;
-      const { building, walls, posts } = makeBuilding(rng, kind, spot.x, spot.y, map.buildings.length, turned);
-      map.buildings.push(building);
-      map.walls.push(...walls);
-      map.obstacles.push(...posts);
-      map.reserved.push({ x: spot.x, y: spot.y, c: reach + 20 });
+  // named places: villages and groves, and the paths that join them (kept clear of anything solid)
+  const trees = theme.props.filter((p) => p.shape === 'tree'), rocks = theme.props.filter((p) => p.shape === 'round' && !p.look);
+  const clusters = trees.length ? trees : rocks;
+  // the big landmarks (a stone church, the Cagsawa ruins) go down first and are named places themselves
+  const queue = [], landmarks = [];
+  for (const { kind, count } of theme.buildings || []) for (let i = 0; i < more(count); i++) queue.push(kind);
+  for (let i = queue.length - 1; i > 0; i--) { const j = rng.int(0, i); [queue[i], queue[j]] = [queue[j], queue[i]]; }
+  const putBuilding = (kind, x, y, turned, reach) => {
+    const { building, walls, posts } = makeBuilding(rng, kind, x, y, map.buildings.length, turned);
+    map.buildings.push(building);
+    map.walls.push(...walls);
+    map.obstacles.push(...posts);
+    map.reserved.push({ x, y, c: reach + 20 });
+  };
+  const footprint = (kind) => {
+    const turned = rng.chance(0.5), probe = makeBuilding(rng, kind, 0, 0, -1, turned).building;
+    return { turned, reach: Math.hypot(probe.w, probe.h) / 2 };
+  };
+  // a clear spot with the whole building inside the field (not just its middle)
+  const buildSpot = (reach, pad) => {
+    for (let tries = 0; tries < 12; tries++) {
+      const spot = freeSpot(rng, map, reach, pad, 20);
+      if (spot && spot.x > reach + EDGE && spot.y > reach + EDGE && spot.x < size - reach - EDGE && spot.y < size - reach - EDGE) return spot;
     }
+    return null;
+  };
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const kind = queue[i], { turned, reach } = footprint(kind);
+    if (reach < PLACES.landmark) continue;
+    queue.splice(i, 1);
+    const spot = buildSpot(reach, 60);
+    if (!spot) continue;
+    putBuilding(kind, spot.x, spot.y, turned, reach);
+    landmarks.push({ kind: 'landmark', x: spot.x, y: spot.y, r: reach + 90, name: BUILDINGS[kind].name });
+  }
+  map.places = planPlaces(rng, size, mesas, (x, y, r) => isClear(map, x, y, r), more, trees.length ? 'grove' : rocks.length ? 'rocks' : null, landmarks);
+  map.paths = planPaths(map.places, mesas, size);
+  const villages = map.places.filter((p) => p.kind === 'village');
+  map.reserved.push(...pathClearance(map.paths), ...villages.map((v) => ({ x: v.x, y: v.y, c: PLACES.plaza })));
+  // the rest of the buildings go down before trees and rocks, so nothing grows inside them:
+  // most round a village's plaza, the rest dotted about
+  const scattered = [];
+  for (const v of villages) {
+    const n = rng.int(...PLACES.perVillage), a0 = rng.angle();
+    for (let i = 0; i < n && queue.length; i++) {
+      const kind = queue.pop(), { turned, reach } = footprint(kind);
+      let placed = false;
+      for (let tries = 0; tries < 4 && !placed; tries++) {
+        const a = a0 + (i * Math.PI * 2) / n + rng.range(-0.3, 0.3), d = rng.range(...PLACES.ring) + tries * 45 + reach * 0.4;
+        const x = v.x + Math.cos(a) * d, y = v.y + Math.sin(a) * d;
+        if (x < reach + EDGE || y < reach + EDGE || x > size - reach - EDGE || y > size - reach - EDGE || !isClear(map, x, y, reach + 30)) continue;
+        putBuilding(kind, x, y, turned, reach);
+        placed = true;
+      }
+      if (!placed) scattered.push(kind);
+    }
+  }
+  for (const kind of [...queue, ...scattered]) {
+    const { turned, reach } = footprint(kind), spot = buildSpot(reach, 50);
+    if (spot) putBuilding(kind, spot.x, spot.y, turned, reach);
   }
   for (let i = 0; i < more(SECRETS.looseWalls); i++) {
     const w = looseWall(rng, map);
     if (w) map.walls.push(w);
   }
+  // trees (or boulders, where there are no trees) grow close together in the groves, leaving open fields between
+  const groves = map.places.filter((p) => p.kind === 'grove');
+  const inGrove = (r, pad) => {
+    const g = rng.pick(groves);
+    for (let tries = 0; tries < 6; tries++) {
+      const a = rng.angle(), d = g.r * Math.sqrt(rng.next()), x = g.x + Math.cos(a) * d, y = g.y + Math.sin(a) * d;
+      if (isClear(map, x, y, r + pad)) return { x, y };
+    }
+    return null;
+  };
   for (const prop of theme.props) {
+    const clustered = groves.length && clusters.includes(prop), pad = prop.shape === 'tree' ? 90 : 60;
     for (let i = 0; i < more(prop.count); i++) {
-      const r = rng.range(...prop.r), c = r * prop.solid, spot = freeSpot(rng, map, c, prop.shape === 'tree' ? 90 : 60);
+      const r = rng.range(...prop.r), c = r * prop.solid;
+      const spot = (clustered && rng.chance(PLACES.groveShare) && inGrove(c, clustered ? pad * 0.45 : pad)) || freeSpot(rng, map, c, pad);
       if (spot) map.obstacles.push({ ...spot, r, c, shape: prop.shape, prop: theme.props.indexOf(prop) });
     }
   }
   for (let i = 0; i < more(26); i++) {
-    const r = rng.range(50, 74), spot = freeSpot(rng, map, r * 0.6, 10);
+    const r = rng.range(50, 74), spot = (groves.length && rng.chance(0.3) && inGrove(r * 0.6, 10)) || freeSpot(rng, map, r * 0.6, 10); // some tall grass under the trees
     if (!spot) continue;
     const puffs = Array.from({ length: 6 }, (_, j) => [Math.cos((j / 6) * TAU) * r * 0.45, Math.sin((j / 6) * TAU) * r * 0.45, r * rng.range(0.45, 0.6)]);
     map.cover.push({ ...spot, r, puffs });
@@ -143,6 +209,7 @@ export function generateMap(rng, themeId, spawns, size = MAP_SIZE) {
     ...map.walls.map((w) => ({ x: w.x, y: w.y, w: w.w, h: w.h })),
     ...map.decor.map((d) => { const r = Math.hypot(d.w, d.h) / 2 + 10; return { x: d.x - r, y: d.y - r, w: r * 2, h: r * 2 }; }), // mats are turned, so level their whole turning circle
     ...map.burrows.map((b) => ({ x: b.x - 30, y: b.y - 30, w: 60, h: 60 })),
+    ...villages.map((v) => ({ x: v.x - PLACES.plaza, y: v.y - PLACES.plaza, w: PLACES.plaza * 2, h: PLACES.plaza * 2 })), // a flat village plaza
     ...map.buildings.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
     ...map.buildings.map((b) => ({ x: b.x - TERRAIN.cell, y: b.y - TERRAIN.cell, w: b.w + TERRAIN.cell * 2, h: b.h + TERRAIN.cell * 2, pad: 30 })), // every grid point a corner reads from
   ];
