@@ -21,8 +21,8 @@ export const TICK = 1 / 60; // the game rules always advance in steps of this ma
 
 export const FIGHTER = {
   spawnGap: 70, // how far apart teammates start
-  hpScale: 1.8, // every animal's health is its listed hp times this, so fights last longer
-  eatScale: 1.4, // eating heals this much more than a food's listed heal
+  hpScale: 2.6, // every animal's health is its listed hp times this, so fights last longer
+  eatScale: 2, // eating heals this much more than a food's listed heal (kept in step with hpScale)
   radius: 22,
   speedScale: 62, // animal speed x this = pixels per second
   dashTime: 0.18,
@@ -41,12 +41,12 @@ export const FIGHTER = {
 // The marching-ant ring: each radius is one circle; it waits, then shrinks to the next.
 export const RING = {
   radii: [1900, 1250, 850, 560, 340, 180, 70],
-  shrinkTime: 20,
+  shrinkTime: 24,
   timeGrowth: 0.6, // on a bigger field the waits and shrinks take longer, by (field scale) to this power
   closeSpeed: 4, // after the final circle's wait, it keeps closing this many pixels a second, so every match ends
-  firstWait: 30,
-  waitDrop: 6, // each wait after the first is this many seconds shorter, so the ring speeds up as the match goes on
-  minWait: 10,
+  firstWait: 38,
+  waitDrop: 5, // each wait after the first is this many seconds shorter, so the ring speeds up as the match goes on
+  minWait: 14,
   baseDps: 5, // the ants' bite (health a second), times FIGHTER.hpScale so it keeps up with the bigger health pools
   dpsPerPhase: 4,
   tick: 0.5,
@@ -66,6 +66,16 @@ export const LOOT = {
   groundSpoil: 0.5, // food on the ground rots at this fraction of its held rate
 };
 
+// Named places (world/places.js), per solo-sized field (more on bigger ones, by area): villages
+// gather the theme's buildings (perVillage of them, ring px from the middle) round a plaza with
+// plazaLoot extra foods; groves grow groveShare of the trees (or boulders) close together. gap: the
+// least room between places; pathWidth: the dirt paths joining them.
+export const PLACES = {
+  villages: 0.8, groves: 0.7, villageR: 380, plaza: 110, ring: [205, 300], perVillage: [3, 5],
+  groveR: [260, 360], groveShare: 0.6, gap: 300, pathWidth: 64, plazaLoot: 2,
+  landmark: 200, // a building this big (half its diagonal, px) is a landmark: a named place of its own
+};
+
 export const SECRETS = {
   rooms: 2,
   roomSize: 270,
@@ -82,7 +92,7 @@ export const VISION = { hiddenSight: 110, stillSight: 55, stillTime: 1 };
 
 // Ultimates fill up to charge: a little every second, and more from dealing and taking damage.
 // perDamage*: per point of damage; with health scaled up (FIGHTER.hpScale) fights deal more damage, so these are smaller
-export const ULT = { charge: 100, perSecond: 0.6, perDamageDealt: 0.4, perDamageTaken: 0.2 };
+export const ULT = { charge: 100, perSecond: 0.6, perDamageDealt: 0.28, perDamageTaken: 0.14 };
 
 // Armor on the ground: how many at the start, the most at once, the chance a respawn
 // is armor, and the chance a piece is already level 2.
@@ -119,11 +129,26 @@ export const TERRAIN = { cell: 40, rim: 160, pad: 70, eye: 30, uphill: 0.7, uphi
 // Melee foods hold their own against throwers: you move faster holding one, a swing lunges at a
 // rival just out of reach (lunge: extra reach in pixels; lungeArc: extra aim leeway), and a swing
 // knocks flying food back the way it came (deflect: true).
-export const MELEE = { speed: 1.14, lunge: 100, lungeArc: 0.35, deflect: true, graze: 6 }; // graze: extra hit leeway for thrown food (px)
+/**
+ * How hits feel (drawing and sound only, never the rules): a short hit-pause that slows the
+ * game for a blink (seconds, and how fast time runs during it), a small shake when you land a
+ * melee hit, and the red arcs that point at whoever hurt you.
+ */
+export const FEEL = {
+  pause: { melee: 0.05, backstab: 0.09, ko: 0.12, hurt: 0.04 }, pauseSpeed: 0.15,
+  dealShake: 3, hurtFrom: { life: 1.4, max: 4 },
+};
+// guard: holding a melee food, thrown food that hits you from the front (within guardArc radians
+// of where you face) is partly blocked by it, so closing in on a thrower isn't a slog.
+export const MELEE = { speed: 1.14, lunge: 125, lungeArc: 0.4, deflect: true, graze: 6, guard: 0.75, guardArc: 1.05 }; // graze: extra hit leeway for thrown food (px)
 // Dual wielding: two of the same melee food, one in each paw. A hit-and-run assassin's kit to close
 // the gap on ranged food: quicker swings (cooldown), a longer lunge (px), quicker feet (speed), a burst
 // of speed after a hit to get away (dashAfterHit seconds), and extra damage hitting a rival from
 // behind or out of hiding (backstab; behind = within backArc radians of their back).
+// Combo attacks (two different melee foods, see js/items/combos.js): land `build` hits in a row,
+// each within `window` seconds of the last, and the next swing is the pair's finisher. The
+// finisher wears each food by `wear` uses and takes `cooldown` times the slower food's reload.
+export const COMBO = { build: 2, window: 2.2, wear: 2, cooldown: 1.3, swing: 1.8 };
 export const DUAL = { cooldown: 0.7, damage: 1.1, lunge: 70, speed: 1.08, dashAfterHit: 0.9, backstab: 1.4, backArc: 1.2 };
 
 // The drop-in: everyone rides the Fiesta Balloon across the field, jumps, and glides down.
@@ -131,6 +156,9 @@ export const DUAL = { cooldown: 0.7, damage: 1.1, lunge: 70, speed: 1.08, dashAf
 // sinks; glideSpeed: sideways gliding speed as a share of running speed. CPU teams spread their
 // landing spots out over the field (see world/drop.js), so the first fights take a while.
 export const DROP = { height: 600, speed: 230, fall: 80, glideSpeed: 1.7, edge: 120 }; // edge: no jumping this close to the field's edge
+// A packed lunch: everyone lands with one random fighting food (not rolls) a few steps away, so
+// the first fight isn't 30 throws of dinner rolls. dist: how far from the landing spot (px).
+export const LUNCH = { dist: [55, 95], tier: 'good' };
 
 // The chef's air deliveries: from this ring phase on, one crate per phase floats down into the
 // next circle carrying best-quality food and top armor. lure: how far CPUs will go for one.
