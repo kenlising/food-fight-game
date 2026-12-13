@@ -2,6 +2,7 @@
 // Every sentence the game shows about what happened. Kept in one place so
 // wording is consistent, and plain text only (never HTML).
 import { FOODS } from '../items/foods.js';
+import { COMBOS } from '../items/combos.js';
 import { boxById } from '../items/powerups.js';
 import { SKILLS, ULTS } from '../fighters/skills.js';
 import { STATUSES } from '../fighters/status.js';
@@ -26,6 +27,7 @@ export function feedLine(world, e, viewerId) {
     const victim = nameOf(world, e.id, viewerId);
     return e.by < 0 ? `${victim} went down to the ants` : `${nameOf(world, e.by, viewerId)} knocked down ${victim}`;
   }
+  if (e.type === 'swapped' && (e.id === viewerId || e.by === viewerId)) return `${nameOf(world, e.by, viewerId)} swapped places with ${e.id === viewerId ? 'you' : nameOf(world, e.id, viewerId)}!`;
   if (e.type === 'revived') return `${nameOf(world, e.by, viewerId)} got ${nameOf(world, e.id, viewerId) === 'You' ? 'you' : nameOf(world, e.id, viewerId)} back up`;
   if (e.type === 'airdropIncoming') return 'Air delivery incoming! Best food inside (see the map)';
   if (e.type === 'ping' && e.kind === 'enemy' && e.id !== viewerId && world.fighters[viewerId]?.team === e.team) return `${nameOf(world, e.id, viewerId)}: rival spotted!`;
@@ -59,8 +61,11 @@ export function floatLabel(e, viewerId) {
     case 'skill': return SKILLS[e.skill]?.name ?? null;
     case 'ult': return `${ULTS[e.ult]?.name ?? 'Ultimate'}!`;
     case 'break': return e.id === viewerId ? `${FOODS[e.food].name} gone!` : null;
-    case 'pickup': return e.id === viewerId && e.food ? (e.dual ? `Dual ${FOODS[e.food].name.toLowerCase()}!` : FOODS[e.food].name) : null;
+    case 'pickup': return e.id === viewerId && e.food ? (e.dual ? `Dual ${FOODS[e.food].name.toLowerCase()}!` : e.combo ? `Combo pair: ${COMBOS[e.combo].name}!` : FOODS[e.food].name) : null;
+    case 'comboready': return e.id === viewerId ? `${COMBOS[e.combo]?.name ?? 'Combo'} ready!` : null;
+    case 'combo': return `${COMBOS[e.combo].name}!`;
     case 'backstab': return 'Backstab!';
+    case 'swapped': return e.id === viewerId ? 'Swapped by a trick!' : null;
     default: return null;
   }
 }
