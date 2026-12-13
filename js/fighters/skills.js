@@ -82,7 +82,7 @@ export const SKILLS = {
   // ---- Philippine pangolin ----
   curl: {
     name: 'Curl up', cooldown: 12, time: 4, amount: 60,
-    desc: 'Rolls into a ball of tough keratin scales that soaks the next 108 damage.',
+    desc: 'Rolls into a ball of tough keratin scales that soaks the next 156 damage.',
     use(world, f) {
       applyStatus(f, 'shield', this.time, this.amount);
       return true;
@@ -113,7 +113,7 @@ export const SKILLS = {
   // ---- Carabao ----
   wallow: {
     name: 'Mud wallow', cooldown: 10, time: 0.5, speed: 540, force: 380, heal: 8,
-    desc: 'Rolls through the mud to cool off (+14 health), bowling rivals aside and leaving slowing mud.',
+    desc: 'Rolls through the mud to cool off (+21 health), bowling rivals aside and leaving slowing mud.',
     use(world, f) {
       f.hp = Math.min(f.maxHp, f.hp + this.heal * FIGHTER.hpScale);
       startRoll(f, { time: this.time, speed: this.speed, force: this.force, mud: true, push: 'side', name: this.name });
@@ -169,7 +169,7 @@ export const SKILLS = {
   // ---- Rufous hornbill ----
   clockcall: {
     name: 'Mountain clock call', cooldown: 16, time: 5, heal: 2,
-    desc: 'Calls out like clockwork: shakes off every bad effect and heals 18 over 5 seconds.',
+    desc: 'Calls out like clockwork: shakes off every bad effect and heals 26 over 5 seconds.',
     use(world, f) {
       for (const name in f.status) if (!STATUSES[name].good) delete f.status[name];
       applyStatus(f, 'regen', this.time, this.heal);
@@ -180,7 +180,7 @@ export const SKILLS = {
   // ---- Golden-crowned flying fox ----
   figdrop: {
     name: 'Fig drop', cooldown: 13, range: 320, radius: 150, heal: 20,
-    desc: 'Drops ripe figs where you aim: +36 health for you or any teammate near the spot.',
+    desc: 'Drops ripe figs where you aim: +52 health for you or any teammate near the spot.',
     use(world, f) {
       const d = f.human ? clamp(f.aimDist, 0, this.range) : 0; // CPUs drop them on themselves and whoever is close
       const x = clamp(f.x + Math.cos(f.angle) * d, 0, world.size), y = clamp(f.y + Math.sin(f.angle) * d, 0, world.size);
@@ -237,7 +237,7 @@ export const SKILLS = {
   // ---- Luzon bleeding-heart dove ----
   gentlecoo: {
     name: 'Gentle coo', cooldown: 13, radius: 240, heal: 10,
-    desc: 'A soft, calming coo: you and teammates nearby shake off every bad effect and get +18 health.',
+    desc: 'A soft, calming coo: you and teammates nearby shake off every bad effect and get +26 health.',
     use(world, f) {
       for (const t of friendsNear(world, f, this.radius)) {
         for (const name in t.status) if (!STATUSES[name].good) delete t.status[name];
@@ -259,8 +259,8 @@ export const SKILLS = {
   },
   // ---- Dugong ----
   seagrass: {
-    name: 'Seagrass snack', cooldown: 14, time: 5, heal: 4, shield: 25,
-    desc: 'Grazes like a sea cow on seagrass: heals 36 over 5 seconds behind a 45-damage shield of blubber.',
+    name: 'Seagrass snack', cooldown: 18, time: 5, heal: 4, shield: 18,
+    desc: 'Grazes like a sea cow on seagrass: heals 52 over 5 seconds behind a 47-damage shield of blubber.',
     use(world, f) {
       applyStatus(f, 'regen', this.time, this.heal);
       applyStatus(f, 'shield', this.time, this.shield);
@@ -351,13 +351,14 @@ export const ULTS = {
       [f.x, f.y, t.x, t.y] = [t.x, t.y, from.x, from.y];
       applyStatus(t, 'stun', this.stun, 0, f.id);
       emit(world, 'teleport', { id: f.id, fromX: from.x, fromY: from.y, x: f.x, y: f.y });
+      emit(world, 'swapped', { id: t.id, by: f.id, fromX: f.x, fromY: f.y, x: t.x, y: t.y }); // so the rival knows what just moved them
       return true;
     },
     botWants: (world, f, t, d) => t && d < 450,
   },
   harvest: {
     name: 'Harvest time', heal: 20, regen: 5,
-    desc: 'The hard-working carabao brings in the harvest: +36 health, healing over time, half-repaired food and fresh food for empty slots.',
+    desc: 'The hard-working carabao brings in the harvest: +52 health, healing over time, half-repaired food and fresh food for empty slots.',
     use(world, f) {
       f.hp = Math.min(f.maxHp, f.hp + this.heal * FIGHTER.hpScale);
       applyStatus(f, 'regen', this.regen, 3);
@@ -382,7 +383,7 @@ export const ULTS = {
   },
   maneup: {
     name: 'Mane up', time: 6, shield: 40,
-    desc: 'Bristles its breeding-season mane: 6 seconds big (and hitting harder) with a 72-damage shield.',
+    desc: 'Bristles its breeding-season mane: 6 seconds big (and hitting harder) with a 104-damage shield.',
     use(world, f) {
       applyStatus(f, 'giant', this.time);
       applyStatus(f, 'shield', this.time, this.shield);
@@ -401,7 +402,7 @@ export const ULTS = {
   },
   sealednest: {
     name: 'Sealed nest', time: 6, shield: 50, heal: 3,
-    desc: 'Seals itself in like a nesting hornbill: a 90-damage shield and healing for 6 seconds.',
+    desc: 'Seals itself in like a nesting hornbill: a 130-damage shield and healing for 6 seconds.',
     use(world, f) {
       applyStatus(f, 'shield', this.time, this.shield);
       applyStatus(f, 'regen', this.time, this.heal);
@@ -420,7 +421,7 @@ export const ULTS = {
   },
   colonyroost: {
     name: 'Colony roost', radius: 280, time: 6, heal: 4, shield: 30,
-    desc: 'Calls the whole roost in: you and teammates nearby heal over 6 seconds behind a 54-damage shield of wings.',
+    desc: 'Calls the whole roost in: you and teammates nearby heal over 6 seconds behind a 78-damage shield of wings.',
     use(world, f) {
       for (const t of friendsNear(world, f, this.radius)) {
         applyStatus(t, 'regen', this.time, this.heal);
@@ -441,8 +442,8 @@ export const ULTS = {
     botWants: (world, f, t, d) => t && d < 380,
   },
   homebeach: {
-    name: 'Home beach', time: 6, heal: 20, shield: 50,
-    desc: 'Finds its way back to the beach where it hatched: +36 health, a 90-damage shell shield, and nothing can push or daze it for 6 seconds.',
+    name: 'Home beach', time: 6, heal: 16, shield: 40,
+    desc: 'Finds its way back to the beach where it hatched: +42 health, a 104-damage shell shield, and nothing can push or daze it for 6 seconds.',
     use(world, f) {
       f.hp = Math.min(f.maxHp, f.hp + this.heal * FIGHTER.hpScale);
       applyStatus(f, 'shield', this.time, this.shield);
