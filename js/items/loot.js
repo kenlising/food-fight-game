@@ -1,14 +1,14 @@
 /*! Food Fight © 2026 kenlising. All rights reserved. Copying, reuse or redistribution of this code, art or design without written permission is not allowed. */
 // Things lying on the ground: food (with its quality and wear), armor and lunchboxes.
 // Covers placing, auto-pickup, grabbing/swapping, dropping, rotting and respawning.
-import { LOOT, ARMOR_LOOT, MAP_SIZE } from '../core/config.js';
+import { LOOT, ARMOR_LOOT, MAP_SIZE, PLACES } from '../core/config.js';
 import { emit } from '../core/events.js';
 import { distXY, removeWhere } from '../shared/math.js';
 import { FOODS, FOOD_POOL, START_FOOD } from './foods.js';
 import { rollTier } from './quality.js';
 import { BOXES } from './powerups.js';
 import { ARMOR_SLOTS, createArmor, wantsArmor } from './armor.js';
-import { createWeapon, storeWeapon, takeActive, hasFreeSlot, autoSelect, isDualWield } from './inventory.js';
+import { createWeapon, storeWeapon, takeActive, hasFreeSlot, autoSelect, isDualWield, comboOf } from './inventory.js';
 import { applyStatus } from '../fighters/status.js';
 import { freeSpot, insideMap, isClear } from '../world/map.js';
 import { BUILDINGS } from '../world/buildings.js';
@@ -58,6 +58,15 @@ export function seedLoot(world) {
   }
   // Secret rooms hide a best-quality food, a level 2 armor piece and a lunchbox.
   const prizes = FOOD_POOL.filter((t) => t !== START_FOOD);
+  // A village's plaza has extra food (often better quality) and a lunchbox: worth dropping in for, and fighting over.
+  for (const p of world.places || []) {
+    if (p.kind !== 'village') continue;
+    for (let i = 0; i < PLACES.plazaLoot; i++) {
+      const a = rng.angle(), d = rng.range(25, PLACES.plaza - 30);
+      addWeaponLoot(world, createWeapon(rng.pick(prizes), rng.chance(0.5) ? 'better' : rollTier(rng)), p.x + Math.cos(a) * d, p.y + Math.sin(a) * d);
+    }
+    addBoxLoot(world, p.x, p.y);
+  }
   for (const room of world.rooms) {
     addWeaponLoot(world, createWeapon(rng.pick(prizes), 'best'), room.x - 40, room.y);
     addBoxLoot(world, room.x + 40, room.y);
@@ -99,7 +108,7 @@ export function grabNearest(world, f) {
     f.slots[f.active] = item.weapon;
     Object.assign(item, { weapon: old, lockId: f.id, lockUntil: world.time + DROP_LOCK });
   }
-  emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: f.slots[f.active]?.type, dual: isDualWield(f) });
+  emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: f.slots[f.active]?.type, dual: isDualWield(f), combo: comboOf(f) });
   return true;
 }
 
@@ -136,7 +145,7 @@ export function collectLoot(world, f) {
     if (locked || !hasFreeSlot(f)) return false;
     storeWeapon(f, item.weapon);
     autoSelect(f);
-    emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: item.weapon.type, dual: isDualWield(f) });
+    emit(world, 'pickup', { id: f.id, x: f.x, y: f.y, food: item.weapon.type, dual: isDualWield(f), combo: comboOf(f) });
     return true;
   });
 }
